@@ -16,16 +16,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import re
-import sqlite3
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, now_iso  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -57,8 +54,8 @@ CREATE TABLE IF NOT EXISTS wiki_content (
     section_count INTEGER,
     content_hash TEXT NOT NULL,
     entry_version TEXT DEFAULT 'v1.0',
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT,
+    updated_at TEXT
 );
 """
 CREATE_INDEX_CAT = (
@@ -83,7 +80,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?);
 UPDATE_CONTENT = """
 UPDATE wiki_content
 SET wiki_category = ?, title = ?, content = ?, word_count = ?,
-    section_count = ?, content_hash = ?, updated_at = CURRENT_TIMESTAMP
+    section_count = ?, content_hash = ?, updated_at = ?
 WHERE source_path = ?;
 """
 
@@ -172,7 +169,7 @@ def walk_files() -> list[tuple[Path, str]]:
     return files
 
 
-def get_existing_hashes(conn: sqlite3.Connection) -> dict[str, str]:
+def get_existing_hashes(conn: Any) -> dict[str, str]:
     """Return {source_path: content_hash} for existing rows."""
     rows = conn.execute(
         "SELECT source_path, content_hash FROM wiki_content"
@@ -180,14 +177,10 @@ def get_existing_hashes(conn: sqlite3.Connection) -> dict[str, str]:
     return {r[0]: r[1] for r in rows}
 
 
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 # ---------------------------------------------------------------------------
 # Stats
 # ---------------------------------------------------------------------------
-def print_stats(conn: sqlite3.Connection) -> None:
+def print_stats(conn: Any) -> None:
     """Print wiki_content table statistics."""
     cur = conn.cursor()
     total = cur.execute("SELECT COUNT(*) FROM wiki_content").fetchone()[0]
@@ -221,9 +214,10 @@ def main() -> None:
         sys.exit(1)
 
     conn = connect(str(DB_PATH), timeout=30)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
-    conn.execute("PRAGMA synchronous=NORMAL")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA synchronous=NORMAL")
 
     # Create table + indexes + FTS
     conn.executescript(CREATE_TABLE)
@@ -287,7 +281,7 @@ def main() -> None:
             if is_update:
                 cur = conn.execute(
                     UPDATE_CONTENT,
-                    (category, title, content, wc, sc, ch, source_path),
+                    (category, title, content, wc, sc, ch, now_iso(), source_path),
                 )
                 if cur.rowcount > 0:
                     updated += 1

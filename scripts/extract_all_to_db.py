@@ -9,16 +9,15 @@ Sources:
 - data/corpus/ (3M+ sentences) - modern corpus
 """
 
-import sqlite3
 import re
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Builds its own scratch DB via db_path(name=...) so it never touches the core store.
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, Row, now_iso  # noqa: E402
 
 # Builds its own *_enhanced schema (dictionary_enhanced / vocabulary_enhanced /
 # bible_verses_enhanced / tone_patterns), none of which exist in the core store.
@@ -42,7 +41,6 @@ SOURCE_CATEGORIES = {
 
 def get_db():
     conn = connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
     return conn
 
 def ensure_tables(conn):
@@ -65,8 +63,8 @@ def ensure_tables(conn):
             word_count INTEGER,
             is_compound INTEGER DEFAULT 0,
             compound_parts TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            created_at TEXT,
+            updated_at TEXT,
             UNIQUE(zolai, source_file)
         )
     """)
@@ -86,7 +84,7 @@ def ensure_tables(conn):
             page_section TEXT,
             frequency INTEGER DEFAULT 1,
             confidence REAL DEFAULT 1.0,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT
         )
     """)
     
@@ -107,7 +105,7 @@ def ensure_tables(conn):
             source_category TEXT,
             source_file TEXT,
             example_sentences TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT
         )
     """)
     
@@ -123,7 +121,7 @@ def ensure_tables(conn):
             sandhi_rules TEXT,
             source_category TEXT,
             source_file TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT
         )
     """)
     
@@ -138,7 +136,7 @@ def ensure_tables(conn):
             source_category TEXT,
             source_file TEXT,
             cultural_notes TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT
         )
     """)
     
@@ -156,7 +154,7 @@ def ensure_tables(conn):
             grammar_analysis TEXT,
             vocabulary_notes TEXT,
             source_version TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT
         )
     """)
     
@@ -296,35 +294,35 @@ def process_all_sources():
                 try:
                     c.execute("""
                         INSERT OR IGNORE INTO vocabulary_enhanced 
-                        (zolai, english_meaning, source_category, source_file, context)
-                        VALUES (?, ?, ?, ?, ?)
+                        (zolai, english_meaning, source_category, source_file, context, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?)
                     """, (v['zolai'], v.get('english', ''), data['source_category'], 
-                          data['source_file'], v.get('context', '')))
+                          data['source_file'], v.get('context', ''), now_iso()))
                     if c.rowcount > 0:
                         stats['vocab_added'] += 1
-                except:
+                except Exception:
                     pass
-            
+                
             # Insert patterns
             for p in data['patterns']:
                 try:
                     c.execute("""
                         INSERT INTO grammar_patterns_enhanced 
-                        (pattern_text, pattern_type, source_category, source_file)
-                        VALUES (?, ?, ?, ?)
-                    """, (p.get('text', ''), p.get('type', ''), data['source_category'], data['source_file']))
+                        (pattern_text, pattern_type, source_category, source_file, created_at)
+                        VALUES (?, ?, ?, ?, ?)
+                    """, (p.get('text', ''), p.get('type', ''), data['source_category'], data['source_file'], now_iso()))
                     stats['patterns_added'] += 1
-                except:
+                except Exception:
                     pass
-            
+             
             # Insert tone data
             for t in data['tone_data']:
                 try:
                     c.execute("""
                         INSERT INTO tone_patterns 
-                        (word, tone_category, source_category, source_file)
-                        VALUES (?, ?, ?, ?)
-                    """, (t['word'], t['tone'], data['source_category'], data['source_file']))
+                        (word, tone_category, source_category, source_file, created_at)
+                        VALUES (?, ?, ?, ?, ?)
+                    """, (t['word'], t['tone'], data['source_category'], data['source_file'], now_iso()))
                     stats['tone_data_added'] += 1
                 except:
                     pass
@@ -345,14 +343,14 @@ def process_all_sources():
                 try:
                     c.execute("""
                         INSERT OR IGNORE INTO vocabulary_enhanced 
-                        (zolai, source_category, source_file, context)
-                        VALUES (?, ?, ?, ?)
-                    """, (v['zolai'], data['source_category'], data['source_file'], v.get('context', '')))
+                        (zolai, source_category, source_file, context, created_at)
+                        VALUES (?, ?, ?, ?, ?)
+                    """, (v['zolai'], data['source_category'], data['source_file'], v.get('context', ''), now_iso()))
                     if c.rowcount > 0:
                         stats['vocab_added'] += 1
-                except:
+                except Exception:
                     pass
-            
+             
             if stats['wiki_files'] % 100 == 0:
                 conn.commit()
                 print(f"  Processed {stats['wiki_files']} wiki files...")

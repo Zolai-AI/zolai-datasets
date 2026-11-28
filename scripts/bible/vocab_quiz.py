@@ -47,7 +47,6 @@ class VocabQuiz:
     
     def _load_phrases(self) -> list[dict]:
         """Load phrases from zolai.db."""
-        import sqlite3
         db_path = db_path()
         conn = connect(str(db_path))
         c = conn.cursor()

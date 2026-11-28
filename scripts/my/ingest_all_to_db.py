@@ -14,17 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, now_iso  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -65,10 +61,6 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     return items
 
 
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 # ---------------------------------------------------------------------------
 # Ingester
 # ---------------------------------------------------------------------------
@@ -78,9 +70,10 @@ class DataIngester:
     def __init__(self, db_path: Path = DB_PATH) -> None:
         self.db_path = db_path
         self.conn = connect(str(db_path), timeout=30)
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA busy_timeout=30000")
-        self.conn.execute("PRAGMA synchronous=NORMAL")
+        if self.conn.dialect == "sqlite":
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA busy_timeout=30000")
+            self.conn.execute("PRAGMA synchronous=NORMAL")
         self.stats: dict[str, dict[str, int]] = {}
 
     # ---- schema helpers ------------------------------------------------
@@ -104,7 +97,7 @@ class DataIngester:
                 self.conn.commit()
                 altered.append(t)
                 print(f"  + myanmar column added to {t}")
-            except sqlite3.OperationalError:
+            except Exception:
                 pass  # column already exists
         return altered
 
@@ -390,7 +383,7 @@ class DataIngester:
                     print(f"  {t:25s} {total:>10,} rows  (MY: {my:>8,})")
                 else:
                     print(f"  {t:25s} {total:>10,} rows")
-            except sqlite3.OperationalError:
+            except Exception:
                 print(f"  {t:25s} {total:>10,} rows")
         size_mb = self.db_path.stat().st_size / 1024 / 1024
         print(f"\n  DB size: {size_mb:.1f} MB")

@@ -10,7 +10,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
+from db import connect, db_path, Any, now_iso  # noqa: E402
 
 """
 Fill Bible vocab gaps using only local dictionary sources (no Gemini).
@@ -33,9 +33,7 @@ Usage:
 
 import argparse
 import json
-from datetime import datetime, timezone
 import re
-import sqlite3
 
 DATA = Path("data/master/sources")
 SEMANTIC = Path("data/processed/master_dictionary_semantic.jsonl")
@@ -54,16 +52,6 @@ SUFFIXES = [
 
 
 # ── Load all local dictionaries ───────────────────────────────────────────────
-
-def _now_iso() -> str:
-    """ISO-8601 UTC with explicit offset — the one format the core DB uses.
-
-    Never ``datetime.utcnow()`` (naive) and never SQL ``datetime('now')`` /
-    ``strftime``: those write the space-separated form that sorts wrongly beside
-    canonical rows.
-    """
-    return datetime.now(timezone.utc).isoformat()
-
 
 def load_all_sources() -> dict[str, dict]:
     """Merge all local sources into one dict keyed by lowercase headword."""
@@ -180,7 +168,7 @@ def stem(word: str, known: set[str]) -> str | None:
 
 # ── DB operations ─────────────────────────────────────────────────────────────
 
-def db_headwords(conn: sqlite3.Connection) -> set[str]:
+def db_headwords(conn: Any) -> set[str]:
     cur = conn.cursor()
     cur.execute("SELECT LOWER(TRIM(zolai)) FROM dictionary WHERE zolai != ''")
     return {r[0] for r in cur.fetchall()}
@@ -201,11 +189,11 @@ def _store_meanings(cur, dict_id: int, entry: dict, source: str) -> None:
     example_en = next((str(x) for x in examples if isinstance(x, str) and x.strip()), "")
     rows = [
         (dict_id, hw, glosses[0] if glosses else explanation, "", "", entry.get("pos", ""),
-         "", "", example_en, 0, 1, source, _now_iso()),
+         "", "", example_en, 0, 1, source, now_iso()),
     ]
     for g in glosses[1:]:
         rows.append((dict_id, hw, g, "", "", entry.get("pos", ""),
-                     "", "", "", 0, 0, source, _now_iso()))
+                     "", "", "", 0, 0, source, now_iso()))
     cur.executemany(
         "INSERT INTO dictionary_meanings (dictionary_id, zolai, meaning_en, meaning_my, "
         "meaning_zo, pos, context, example_zo, example_en, frequency, is_primary, "
@@ -234,12 +222,12 @@ def _merge_entry_fields(cur, dict_id: int, entry: dict) -> bool:
     changed = updated or bool(entry.get("pos") and entry["pos"] != row[1])
     if changed:
         cur.execute("UPDATE dictionary SET morph_features=?, pos=?, updated_at=? WHERE id=?",
-                    (json.dumps(old, ensure_ascii=False), new_pos, _now_iso(), dict_id))
+                    (json.dumps(old, ensure_ascii=False), new_pos, now_iso(), dict_id))
         cur.execute(
             "INSERT INTO dictionary_meanings (dictionary_id, zolai, meaning_en, pos, "
             "is_primary, source, created_at) VALUES (?,?,?,?,?,?,?)",
             (dict_id, entry["zolai"].strip(), str(entry.get("explanation", "")).strip(),
-             new_pos, 0, entry.get("source", "local"), _now_iso()))
+             new_pos, 0, entry.get("source", "local"), now_iso()))
     return changed
 
 
@@ -274,7 +262,7 @@ def db_insert(entry: dict, conn) -> bool:
                      if k in ("variants", "synonyms", "antonyms", "related",
                               "explanation", "usage_notes", "examples")},
                     ensure_ascii=False),
-         _now_iso(), _now_iso()),
+         now_iso(), now_iso()),
     )
     eid = cur.lastrowid
     _store_meanings(cur, eid, entry, source)

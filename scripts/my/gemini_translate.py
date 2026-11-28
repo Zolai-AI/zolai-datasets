@@ -16,17 +16,14 @@ from __future__ import annotations
 
 import argparse
 import os
-import sqlite3
 import time
-from datetime import datetime, timezone
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, now_iso  # noqa: E402
 
 WORKSPACE = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -45,16 +42,16 @@ PCORE_BRAIN_KEY = os.environ.get(
 TRANSLATION_MODEL = "auto"
 
 
-def get_db() -> sqlite3.Connection:
-    """Open SQLite database with WAL mode."""
+def get_db() -> Any:
+    """Open database with WAL mode."""
     conn = connect(DB_PATH, timeout=30)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=10000")
-    conn.row_factory = sqlite3.Row
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=10000")
     return conn
 
 
-def find_missing_my(conn: sqlite3.Connection, limit: int = 100) -> list:
+def find_missing_my(conn: Any, limit: int = 100) -> list:
     """Find dictionary entries missing Myanmar translations."""
     cur = conn.execute(
         """
@@ -68,7 +65,7 @@ def find_missing_my(conn: sqlite3.Connection, limit: int = 100) -> list:
     return cur.fetchall()
 
 
-def find_missing_en(conn: sqlite3.Connection, limit: int = 100) -> list:
+def find_missing_en(conn: Any, limit: int = 100) -> list:
     """Find entries missing English translations."""
     cur = conn.execute(
         """
@@ -184,7 +181,7 @@ def translate_to_english(zolai: str, myanmar: str) -> str | None:
 
 
 def store_translation(
-    conn: sqlite3.Connection,
+    conn: Any,
     row_id: int,
     field: str,
     old_value: str | None,
@@ -192,7 +189,7 @@ def store_translation(
     source: str = "gemini_flash",
 ) -> None:
     """Store translation update with audit provenance."""
-    now = datetime.now(timezone.utc).isoformat()
+    now = now_iso()
     conn.execute(
         f"UPDATE dictionary SET {field} = ?, updated_at = ? WHERE id = ?",
         (new_value, now, row_id),

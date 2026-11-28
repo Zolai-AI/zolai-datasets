@@ -9,22 +9,21 @@ This script:
 4. Adds version tracking and ZVS compliance status
 """
 
-import sqlite3
 import json
 import sys
 import os
 import re
 import shutil
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Set ZOLAI_DB_URL to a postgres URL to run against PostgreSQL instead.
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent          # .../scripts/database
 SCRIPTS_DIR = SCRIPT_DIR.parent                       # .../scripts
 sys.path.insert(0, str(SCRIPTS_DIR))
 from db import connect, db_path, assert_rebuildable  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
 
 # Adjacent bible helpers (relative, not a hardcoded home-directory path).
 BIBLE_DIR = SCRIPTS_DIR / "bible"
@@ -224,7 +223,7 @@ async def rebuild_database():
                  _now_iso(), _now_iso())
             )
             updated += 1
-        except sqlite3.IntegrityError as e:
+        except Exception as e:
             # Duplicate headword - skip or handle
             duplicate_count += 1
             if duplicate_count <= 10:

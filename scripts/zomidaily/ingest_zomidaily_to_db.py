@@ -16,7 +16,6 @@ Also extracts:
 - Sentence structures
 """
 import json
-import sqlite3
 import logging
 from pathlib import Path
 from collections import Counter
@@ -25,8 +24,6 @@ from collections import Counter
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -251,7 +248,6 @@ def ingest_articles(conn):
 def main():
     """Main entry point."""
     conn = connect(str(DB_PATH))
-    conn.row_factory = sqlite3.Row
 
     logger.info("=== Starting ZomiDaily Ingestion ===")
 

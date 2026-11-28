@@ -10,17 +10,16 @@ Usage:
 """
 
 import asyncio
-import sqlite3
 import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path, data_root  # noqa: E402
+from db import connect, db_path, data_root, Row, now_iso, changes  # noqa: E402
 
 sys.path.insert(0, os.environ.get("ZOLAI_AI_LOCAL", str(data_root().parent / "zolai-ai-local")))
 
@@ -42,7 +41,7 @@ ALL_MODELS = [
 ]
 
 
-def get_test_pairs(conn: sqlite3.Connection, limit: int = 100) -> list[dict]:
+def get_test_pairs(conn: Any, limit: int = 100) -> list[dict]:
     """Get Zolai→Myanmar pairs where Myanmar is already known (ground truth)."""
     cursor = conn.execute("""
         SELECT zolai, english_clean, myanmar
@@ -140,7 +139,7 @@ async def run_benchmark(sample_size: int = 100, models: list[str] = None):
 
             # Save intermediate results
             RESULTS_FILE.write_text(json.dumps({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": now_iso(),
                 "sample_size": len(pairs),
                 "results": sorted(results, key=lambda x: x["accuracy"], reverse=True),
             }, indent=2))
@@ -162,7 +161,7 @@ async def run_benchmark(sample_size: int = 100, models: list[str] = None):
     print(f"\n🏆 Best model: {best['model']} ({best['accuracy']:.1%})")
 
     RESULTS_FILE.write_text(json.dumps({
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": now_iso(),
         "sample_size": len(pairs),
         "best_model": best["model"],
         "results": results,

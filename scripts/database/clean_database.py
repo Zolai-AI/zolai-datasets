@@ -22,8 +22,8 @@ DB_PATH = db_path()
 
 
 # Add bible dir for gemini_cookies
-SCRIPT_DIR = os.path.dirname(os.path.abspath(str(Path.home() / 'Documents/Projects/zolai-ai/zolai-datasets/scripts/gemini_zolai.py')))
-BIBLE_DIR = os.path.join(str(Path.home() / 'Documents/Projects/zolai-ai/zolai-datasets/scripts'), 'bible')
+SCRIPT_DIR = str(Path(__file__).resolve().parents[1])
+BIBLE_DIR = str(Path(__file__).resolve().parents[1] / 'bible')
 if BIBLE_DIR not in sys.path:
     sys.path.insert(0, BIBLE_DIR)
 

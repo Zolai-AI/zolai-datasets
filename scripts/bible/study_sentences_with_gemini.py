@@ -14,14 +14,13 @@ Saves to: training_exercises, word_usage, translations tables
 """
 import sys
 import json
-import sqlite3
 import asyncio
 import logging
 from pathlib import Path
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
+from db import connect, db_path, Any  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -111,7 +110,6 @@ Return ONLY the JSON object."""
 async def main():
     """Main entry point."""
     db = connect(str(DB_PATH))
-    db.row_factory = sqlite3.Row
 
     # Get sentences from translations not yet analyzed
     sentences = db.execute("""

@@ -6,10 +6,10 @@ For each word in dictionary, ask Gemini to find all meanings, contexts, and exam
 """
 import sys
 import json
-import sqlite3
 import asyncio
 import logging
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -71,7 +71,6 @@ Return ONLY the JSON array, no other text."""
 async def main():
     """Main entry point."""
     db = connect(str(DB_PATH))
-    db.row_factory = sqlite3.Row
 
     # Get words that don't have meanings yet
     words = db.execute("""

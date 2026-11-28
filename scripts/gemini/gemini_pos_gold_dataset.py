@@ -5,19 +5,16 @@ Uses EnsembleVoter with multi-model ensemble voting (configurable).
 """
 import asyncio
 import hashlib
-from datetime import datetime, timezone
 import json
 import os
-import sqlite3
 import sys
 import argparse
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path, data_root  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, data_root, Row, now_iso, changes  # noqa: E402
 
 sys.path.insert(
     0,
@@ -58,10 +55,11 @@ def _source_hash(ref: str, tokens_json: str) -> str:
     return hashlib.sha256(f"{ref}|{tokens_json}".encode("utf-8")).hexdigest()[:16]
 
 
-def get_db() -> sqlite3.Connection:
+def get_db() -> Any:
     conn = connect(str(DB_PATH))
-    conn.execute("PRAGMA busy_timeout=30000")
-    conn.execute("PRAGMA journal_mode=WAL")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
@@ -143,7 +141,7 @@ async def run(args: argparse.Namespace) -> None:
         if result:
             data, conf = result
             conn = get_db()
-            now = datetime.now(timezone.utc).isoformat()
+            now = now_iso()
             conn.execute(
                 INSERT_SENTENCE_SQL,
                 (

@@ -9,10 +9,11 @@ import os
 import json
 import argparse
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path, data_root  # noqa: E402
+from db import connect, db_path, data_root, Row, now_iso, changes  # noqa: E402
 
 # Add local package
 sys.path.insert(0, os.environ.get("ZOLAI_AI_LOCAL", str(data_root().parent / "zolai-ai-local")))
@@ -20,7 +21,7 @@ sys.path.insert(0, os.environ.get("ZOLAI_AI_LOCAL", str(data_root().parent / "zo
 from gemini.client_openai import ZolaiGeminiOpenAIClient
 
 DB_PATH = db_path()
-def get_db():
+def get_db() -> Any:
     return connect(DB_PATH)
 
 
@@ -212,8 +213,8 @@ async def main():
         c = conn.cursor()
         c.execute("""
             INSERT INTO training_runs (model_name, test_type, test_date, total_tests, passed_tests, score, details)
-            VALUES (?, ?, datetime('now'), ?, ?, ?, ?)
-        """, ("gemini-3-flash", f"data_learning_{mode}", len(results), 
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("gemini-3-flash", f"data_learning_{mode}", now_iso(), len(results), 
               len([r for r in results if "error" not in r]), 0.0, json.dumps(results)))
         conn.commit()
         conn.close()

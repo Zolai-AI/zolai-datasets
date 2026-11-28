@@ -9,20 +9,19 @@ Tables touched:
   word_usage, training_exercises, grammar_patterns
 """
 
-import sqlite3
 import sys
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Set ZOLAI_DB_URL to a postgres URL to run against PostgreSQL instead.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, changes  # noqa: E402
 
 DB_PATH = db_path()
 # ── helpers ──────────────────────────────────────────────────────────────────
 
-def _count(conn: sqlite3.Connection, table: str, col: str) -> tuple[int, int]:
+def _count(conn: Any, table: str, col: str) -> tuple[int, int]:
     """Return (total, filled) for a table.column."""
     c = conn.cursor()
     c.execute(f"SELECT COUNT(*) FROM {table}")
@@ -32,7 +31,7 @@ def _count(conn: sqlite3.Connection, table: str, col: str) -> tuple[int, int]:
     return total, filled
 
 
-def _before_after(label: str, conn: sqlite3.Connection, table: str, col: str,
+def _before_after(label: str, conn: Any, table: str, col: str,
                   before: int) -> None:
     total, filled = _count(conn, table, col)
     delta = filled - before
@@ -42,7 +41,7 @@ def _before_after(label: str, conn: sqlite3.Connection, table: str, col: str,
 
 # ── Phase 1: Simple SQL cross-fills ──────────────────────────────────────────
 
-def fill_vocabulary_myanmar(conn: sqlite3.Connection) -> int:
+def fill_vocabulary_myanmar(conn: Any) -> int:
     """vocabulary.myanmar ← dictionary.myanmar (direct match on headword)."""
     before = conn.execute(
         "SELECT COUNT(*) FROM vocabulary WHERE myanmar IS NOT NULL AND myanmar != ''"
@@ -60,10 +59,10 @@ def fill_vocabulary_myanmar(conn: sqlite3.Connection) -> int:
               WHERE myanmar IS NOT NULL AND myanmar != ''
           )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
-def fill_vocabulary_pos(conn: sqlite3.Connection) -> int:
+def fill_vocabulary_pos(conn: Any) -> int:
     """vocabulary.pos ← dictionary.pos (direct match on headword)."""
     conn.execute("""
         UPDATE vocabulary SET pos = (
@@ -78,10 +77,10 @@ def fill_vocabulary_pos(conn: sqlite3.Connection) -> int:
               WHERE pos IS NOT NULL AND pos != ''
           )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
-def fill_dictionary_myanmar(conn: sqlite3.Connection) -> int:
+def fill_dictionary_myanmar(conn: Any) -> int:
     """dictionary.myanmar ← vocabulary.myanmar (reverse direction)."""
     conn.execute("""
         UPDATE dictionary SET myanmar = (
@@ -96,10 +95,10 @@ def fill_dictionary_myanmar(conn: sqlite3.Connection) -> int:
               WHERE myanmar IS NOT NULL AND myanmar != ''
           )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
-def fill_dictionary_pos(conn: sqlite3.Connection) -> int:
+def fill_dictionary_pos(conn: Any) -> int:
     """dictionary.pos ← vocabulary.pos (reverse direction)."""
     conn.execute("""
         UPDATE dictionary SET pos = (
@@ -114,10 +113,10 @@ def fill_dictionary_pos(conn: sqlite3.Connection) -> int:
               WHERE pos IS NOT NULL AND pos != ''
           )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
-def fill_word_usage_myanmar(conn: sqlite3.Connection) -> int:
+def fill_word_usage_myanmar(conn: Any) -> int:
     """word_usage.myanmar ← dictionary.myanmar (match on word)."""
     conn.execute("""
         UPDATE word_usage SET myanmar = (
@@ -132,10 +131,10 @@ def fill_word_usage_myanmar(conn: sqlite3.Connection) -> int:
               WHERE myanmar IS NOT NULL AND myanmar != ''
           )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
-def fill_training_exercises_myanmar(conn: sqlite3.Connection) -> int:
+def fill_training_exercises_myanmar(conn: Any) -> int:
     """training_exercises.myanmar ← dictionary.myanmar (match on zolai)."""
     conn.execute("""
         UPDATE training_exercises SET myanmar = (
@@ -150,12 +149,12 @@ def fill_training_exercises_myanmar(conn: sqlite3.Connection) -> int:
               WHERE myanmar IS NOT NULL AND myanmar != ''
           )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
 # ── Phase 2: Word-level Python lookups (multi-word tables) ───────────────────
 
-def _build_word_myanmar_map(conn: sqlite3.Connection) -> dict[str, str]:
+def _build_word_myanmar_map(conn: Any) -> dict[str, str]:
     """Build {zolai_word: myanmar} from dictionary + vocabulary."""
     c = conn.cursor()
     wmap: dict[str, str] = {}
@@ -197,7 +196,7 @@ def _lookup_myanmar_for_text(text: str, wmap: dict[str, str]) -> str | None:
     return " ".join(parts)
 
 
-def fill_phrases_myanmar(conn: sqlite3.Connection, wmap: dict[str, str]) -> int:
+def fill_phrases_myanmar(conn: Any, wmap: dict[str, str]) -> int:
     """phrases.myanmar ← word-by-word dictionary lookup."""
     rows = conn.execute("""
         SELECT id, zolai FROM phrases
@@ -214,7 +213,7 @@ def fill_phrases_myanmar(conn: sqlite3.Connection, wmap: dict[str, str]) -> int:
     return updates
 
 
-def fill_proverbs_myanmar(conn: sqlite3.Connection, wmap: dict[str, str]) -> int:
+def fill_proverbs_myanmar(conn: Any, wmap: dict[str, str]) -> int:
     """proverbs.myanmar ← word-by-word dictionary lookup."""
     rows = conn.execute("""
         SELECT id, zolai FROM proverbs
@@ -231,7 +230,7 @@ def fill_proverbs_myanmar(conn: sqlite3.Connection, wmap: dict[str, str]) -> int
     return updates
 
 
-def fill_grammar_patterns_myanmar(conn: sqlite3.Connection, wmap: dict[str, str]) -> int:
+def fill_grammar_patterns_myanmar(conn: Any, wmap: dict[str, str]) -> int:
     """grammar_patterns.myanmar — try to fill from pattern description/examples.
 
     Grammar patterns don't have a single 'zolai word' column; the pattern is
@@ -260,7 +259,7 @@ def fill_grammar_patterns_myanmar(conn: sqlite3.Connection, wmap: dict[str, str]
 
 # ── Phase 3: Dedup / clean ──────────────────────────────────────────────────
 
-def dedup_dictionary_myanmar(conn: sqlite3.Connection) -> int:
+def dedup_dictionary_myanmar(conn: Any) -> int:
     """Remove duplicate Myanmar entries: if same zolai word has multiple
     dictionary rows with same Myanmar, keep only the first (by id)."""
     conn.execute("""
@@ -276,10 +275,10 @@ def dedup_dictionary_myanmar(conn: sqlite3.Connection) -> int:
               HAVING COUNT(*) > 1
           )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
-def flag_mismatched_entries(conn: sqlite3.Connection) -> int:
+def flag_mismatched_entries(conn: Any) -> int:
     """Flag entries where English doesn't match across dictionary ↔ vocabulary.
 
     Returns count of mismatched rows (printed, not modified).
@@ -314,8 +313,9 @@ def main() -> None:
 
     print(f"Database: {db}\n")
     conn = connect(str(db))
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
 
     # Record BEFORE snapshots
     before: dict[str, int] = {}

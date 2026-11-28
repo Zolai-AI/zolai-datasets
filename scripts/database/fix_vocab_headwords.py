@@ -17,16 +17,15 @@ Usage:
 
 import argparse
 import re
-import sqlite3
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Set ZOLAI_DB_URL to a postgres URL to run against PostgreSQL instead.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
 
 DB_PATH = db_path()
 # Characters to strip from headwords (ASCII + Unicode smart quotes)
@@ -86,7 +85,7 @@ def clean_headword(hw: str) -> str:
     return CLEAN_RE.sub("", hw).strip()
 
 
-def run_dry(conn: sqlite3.Connection, verbose: bool) -> None:
+def run_dry(conn: Any, verbose: bool) -> None:
     """Report what --fix would do without touching the DB."""
     cur = conn.cursor()
 
@@ -244,7 +243,7 @@ def run_dry(conn: sqlite3.Connection, verbose: bool) -> None:
     print(f"\n{'='*60}\n")
 
 
-def run_fix(conn: sqlite3.Connection, verbose: bool) -> None:
+def run_fix(conn: Any, verbose: bool) -> None:
     """Apply all cleaning and cross-fills."""
     cur = conn.cursor()
     t0 = time.time()
@@ -516,8 +515,9 @@ def main():
         sys.exit(1)
 
     conn = connect(str(DB_PATH), timeout=120)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=120000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=120000")
 
     try:
         if args.fix:

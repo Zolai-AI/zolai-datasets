@@ -8,22 +8,21 @@ Uses:
 - zolai-wiki/ - structured wiki content
 """
 
-import sqlite3
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Uses the canonical core DB path (db_path()) — point ZOLAI_DB_URL at a scratch
+# DB for postgres or alternate sqlite testing.
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, Row, now_iso  # noqa: E402
 
 DB_PATH = db_path()
 def get_db():
     conn = connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
     return conn
 
 def ensure_tables(conn):

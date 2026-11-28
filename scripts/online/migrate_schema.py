@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """Phase 1: Schema Migration — add new columns and tables for Zolai AI online data."""
-import sqlite3
 import sys
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, now_iso, table_columns  # noqa: E402
 
 DB_PATH = db_path()
 MIGRATIONS = [
@@ -42,12 +39,12 @@ MIGRATIONS = [
 
 def migrate(db_path: str) -> None:
     conn = connect(db_path)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
     cur = conn.cursor()
 
-    cur.execute("PRAGMA table_info(bible_verses)")
-    existing_cols = {r[1] for r in cur.fetchall()}
+    existing_cols = table_columns(conn, "bible_verses") or set()
 
     applied = 0
     for sql, label in MIGRATIONS:
@@ -60,7 +57,7 @@ def migrate(db_path: str) -> None:
             cur.execute(sql)
             applied += 1
             print(f"  APPLIED: {label}")
-        except sqlite3.OperationalError as e:
+        except Exception as e:
             if "duplicate column" in str(e).lower():
                 print(f"  SKIP (already exists): {label}")
             else:
@@ -69,8 +66,8 @@ def migrate(db_path: str) -> None:
     # Log to audit
     cur.execute(
         """INSERT INTO data_audit_log (table_name, row_id, field, old_value, new_value, changed_at, reason)
-           VALUES ('schema', 0, 'migrate', '', ?, datetime('now'), ?)""",
-        ("", f"Applied {applied} migrations for Zolai AI online integration"),
+           VALUES ('schema', 0, 'migrate', '', ?, ?, ?)""",
+        ("", f"Applied {applied} migrations for Zolai AI online integration", now_iso()),
     )
     conn.commit()
     conn.close()

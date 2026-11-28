@@ -12,7 +12,6 @@ Features:
 - Handles timeouts and batches correctly
 """
 import json
-import sqlite3
 import logging
 import time
 import signal
@@ -25,8 +24,6 @@ from dataclasses import dataclass, asdict
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -70,8 +67,9 @@ class FullLinguisticPipeline:
         self.start_time = time.time()
         # Ensure WAL mode and busy_timeout for multi-process safety
         conn = connect(str(db_path))
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA busy_timeout=30000")
+        if conn.dialect == "sqlite":
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=30000")
         conn.close()
     
     def run_all_stages(self) -> dict:
@@ -129,7 +127,7 @@ class FullLinguisticPipeline:
     def _stage_ingest_zomidaily(self) -> dict:
         """Stage 1: Ingest ZomiDaily articles."""
         conn = connect(str(self.db_path))
-        conn.row_factory = sqlite3.Row
+
         
         articles_dir = ZOMIDAILY_PATH / "articles"
         if not articles_dir.exists():
@@ -213,8 +211,8 @@ class FullLinguisticPipeline:
     def _stage_extract_vocabulary(self) -> dict:
         """Stage 2: Extract vocabulary from word_usage."""
         conn = connect(str(self.db_path))
-        conn.execute("PRAGMA busy_timeout=30000")
-        conn.row_factory = sqlite3.Row
+        if conn.dialect == "sqlite":
+            conn.execute("PRAGMA busy_timeout=30000")
         
         # Get high-frequency words not in vocabulary
         words = conn.execute("""
@@ -252,7 +250,7 @@ class FullLinguisticPipeline:
     def _stage_discover_grammar(self) -> dict:
         """Stage 3: Discover grammar patterns from corpus."""
         conn = connect(str(self.db_path))
-        conn.row_factory = sqlite3.Row
+
         
         # Get articles for analysis
         articles = conn.execute("""
@@ -334,8 +332,8 @@ class FullLinguisticPipeline:
     def _stage_analyze_pos(self) -> dict:
         """Stage 4: Analyze POS from context."""
         conn = connect(str(self.db_path))
-        conn.execute("PRAGMA busy_timeout=30000")
-        conn.row_factory = sqlite3.Row
+        if conn.dialect == "sqlite":
+            conn.execute("PRAGMA busy_timeout=30000")
         
         # POS rules based on usage patterns
         pos_rules = {
@@ -402,8 +400,8 @@ class FullLinguisticPipeline:
     def _stage_analyze_syllables(self) -> dict:
         """Stage 5: Analyze syllable structures."""
         conn = connect(str(self.db_path))
-        conn.execute("PRAGMA busy_timeout=30000")
-        conn.row_factory = sqlite3.Row
+        if conn.dialect == "sqlite":
+            conn.execute("PRAGMA busy_timeout=30000")
         
         # Get words to analyze
         words = conn.execute("""
@@ -453,8 +451,8 @@ class FullLinguisticPipeline:
     def _stage_build_semantics(self) -> dict:
         """Stage 6: Build semantic relationships."""
         conn = connect(str(self.db_path))
-        conn.execute("PRAGMA busy_timeout=30000")
-        conn.row_factory = sqlite3.Row
+        if conn.dialect == "sqlite":
+            conn.execute("PRAGMA busy_timeout=30000")
         
         # Get high-frequency words
         words = conn.execute("""
@@ -506,8 +504,8 @@ class FullLinguisticPipeline:
     def _stage_fill_myanmar(self) -> dict:
         """Stage 7: Fill Myanmar translations using Gemini."""
         conn = connect(str(self.db_path))
-        conn.execute("PRAGMA busy_timeout=30000")
-        conn.row_factory = sqlite3.Row
+        if conn.dialect == "sqlite":
+            conn.execute("PRAGMA busy_timeout=30000")
         
         # Get words needing Myanmar translation
         words = conn.execute("""
@@ -537,8 +535,8 @@ class FullLinguisticPipeline:
     def _stage_validate_zvs(self) -> dict:
         """Stage 8: Validate ZVS compliance."""
         conn = connect(str(self.db_path))
-        conn.execute("PRAGMA busy_timeout=30000")
-        conn.row_factory = sqlite3.Row
+        if conn.dialect == "sqlite":
+            conn.execute("PRAGMA busy_timeout=30000")
         
         forbidden = {
             'pathian': 'pasian',
@@ -564,8 +562,8 @@ class FullLinguisticPipeline:
     def _stage_generate_exercises(self) -> dict:
         """Stage 9: Generate training exercises."""
         conn = connect(str(self.db_path))
-        conn.execute("PRAGMA busy_timeout=30000")
-        conn.row_factory = sqlite3.Row
+        if conn.dialect == "sqlite":
+            conn.execute("PRAGMA busy_timeout=30000")
         
         # Get vocabulary with translations
         words = conn.execute("""
@@ -614,8 +612,8 @@ class FullLinguisticPipeline:
     def _stage_sync_dictionary(self) -> dict:
         """Stage 10: Sync dictionary with vocabulary."""
         conn = connect(str(self.db_path))
-        conn.execute("PRAGMA busy_timeout=30000")
-        conn.row_factory = sqlite3.Row
+        if conn.dialect == "sqlite":
+            conn.execute("PRAGMA busy_timeout=30000")
         
         # Get vocabulary not in dictionary
         words = conn.execute("""

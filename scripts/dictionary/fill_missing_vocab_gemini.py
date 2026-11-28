@@ -7,17 +7,16 @@ Usage:
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 import re
-import sqlite3
 import sys
 import time
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
+from db import connect, db_path, now_iso  # noqa: E402
 
 DB_PATH = db_path()
 MISSING  = Path("data/processed/bible_vocab_still_missing_v2.jsonl")
@@ -47,7 +46,7 @@ def _now_iso() -> str:
     ``strftime``: those write the space-separated form that sorts wrongly beside
     canonical rows.
     """
-    return datetime.now(timezone.utc).isoformat()
+    return now_iso()
 
 
 def load_keys() -> list[str]:
@@ -72,7 +71,7 @@ def call_gemini(words: list[str], key: str) -> list[dict]:
     return json.loads(raw)
 
 
-def db_insert(entry: dict, conn) -> bool:
+def db_insert(entry: dict, conn: Any) -> bool:
     """Write one Gemini-produced headword using the core column names.
 
     ``dictionary`` keys the headword as ``zolai`` (not ``headword``) and has no

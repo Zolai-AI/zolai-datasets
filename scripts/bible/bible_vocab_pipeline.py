@@ -17,16 +17,16 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sqlite3
 import sys
 from pathlib import Path
+from typing import Any
 
 # ── Path resolution ─────────────────────────────────────────────────────────
 import os
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
+from db import connect, db_path, now_iso  # noqa: E402
 _SCRIPT_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _SCRIPT_DIR.parent  # zolai-datasets/
 os.chdir(_REPO_ROOT)  # data/ paths are relative to repo root

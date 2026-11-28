@@ -6,15 +6,13 @@ Idempotent: skips songs where (title, collection) already exists in DB.
 import glob
 import os
 import re
-import sqlite3
 import sys
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 from pathlib import Path
+from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, now_iso  # noqa: E402
 
 DB_PATH = db_path()
 SONGS_DIR = str(Path.home() / 'Downloads/Kaggle/Linguistics/Zolai/Literature/Tedim Labu')
@@ -72,14 +70,14 @@ def _extract_number_from_dir(dirname: str, prefix: str) -> int:
     return int(m.group(1)) if m else 0
 
 
-def _load_existing(cur: sqlite3.Cursor) -> set[tuple[str, str]]:
+def _load_existing(cur: Any) -> set[tuple[str, str]]:
     """Load all (title, collection) pairs already in DB."""
     cur.execute("SELECT title, collection FROM songs")
     return {(row[0], row[1]) for row in cur.fetchall()}
 
 
 def _insert_if_new(
-    cur: sqlite3.Cursor,
+    cur: Any,
     seen: set[tuple[str, str]],
     collection: str,
     num: int,
@@ -105,7 +103,7 @@ def _insert_if_new(
 # Tedim Labu
 # ---------------------------------------------------------------------------
 def integrate_tedim_labu(
-    conn: sqlite3.Connection, songs_dir: str, seen: set[tuple[str, str]]
+    conn: Any, songs_dir: str, seen: set[tuple[str, str]]
 ) -> int:
     """Parse Tedim Labu .txt files."""
     if not os.path.isdir(songs_dir):
@@ -132,7 +130,7 @@ def integrate_tedim_labu(
 # Khanlawnna Late
 # ---------------------------------------------------------------------------
 def integrate_khanlawnna_late(
-    conn: sqlite3.Connection, base_dir: str, seen: set[tuple[str, str]]
+    conn: Any, base_dir: str, seen: set[tuple[str, str]]
 ) -> int:
     """Parse Khanlawnna Late .md files INTO songs."""
     prefix = "literature_khanlawnna_late_"
@@ -163,7 +161,7 @@ def integrate_khanlawnna_late(
 # Zomi Worship Collective
 # ---------------------------------------------------------------------------
 def integrate_zomi_worship(
-    conn: sqlite3.Connection, base_dir: str, seen: set[tuple[str, str]]
+    conn: Any, base_dir: str, seen: set[tuple[str, str]]
 ) -> int:
     """Parse Zomi Worship Collective .md files INTO songs."""
     prefix = "literature_zomi_worship_collective_"
@@ -193,7 +191,7 @@ def integrate_zomi_worship(
 # Gospel
 # ---------------------------------------------------------------------------
 def integrate_gospel(
-    conn: sqlite3.Connection, base_dir: str, seen: set[tuple[str, str]]
+    conn: Any, base_dir: str, seen: set[tuple[str, str]]
 ) -> int:
     """Parse Gospel .md files INTO songs."""
     prefix = "literature_gospel_"
@@ -225,8 +223,9 @@ def integrate_gospel(
 # ---------------------------------------------------------------------------
 def integrate(db_path: str, songs_dir: str) -> None:
     conn = connect(db_path)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
     cur = conn.cursor()
 
     before = cur.execute("SELECT count(*) FROM songs").fetchone()[0]
@@ -250,8 +249,8 @@ def integrate(db_path: str, songs_dir: str) -> None:
                    (table_name, row_id, field, old_value, new_value,
                     changed_at, reason)
                    VALUES ('songs', 0, 'integrate_online', '',
-                           ?, datetime('now'), ?)""",
-                ("", f"{coll}: {cnt} songs inserted"),
+                           ?, ?, ?)""",
+                ("", f"{coll}: {cnt} songs inserted", now_iso()),
             )
     conn.commit()
 

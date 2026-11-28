@@ -14,15 +14,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
 import sys
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, table_columns  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 WORKSPACE = SCRIPT_DIR.parents[2]  # zolai-ai root
@@ -46,13 +44,15 @@ def load_my_entries() -> dict[str, str]:
     return entries
 
 
-def ensure_myanmar_column(cursor: sqlite3.Cursor) -> None:
+def ensure_myanmar_column(conn: Any) -> None:
     """Add myanmar column to dictionary table if missing."""
-    cursor.execute("PRAGMA table_info(dictionary)")
-    columns = {row[1] for row in cursor.fetchall()}
+    columns = table_columns(conn, "dictionary")
+    if columns is None:
+        print("  'dictionary' table not found")
+        return
     if "myanmar" not in columns:
         print("  Adding 'myanmar' column to dictionary table ...")
-        cursor.execute("ALTER TABLE dictionary ADD COLUMN myanmar TEXT")
+        conn.execute("ALTER TABLE dictionary ADD COLUMN myanmar TEXT")
     else:
         print("  'myanmar' column already exists")
 
@@ -64,21 +64,22 @@ def seed_database(entries: dict[str, str], dry_run: bool = False) -> None:
         sys.exit(1)
 
     conn = connect(str(DB_PATH))
-    cursor = conn.cursor()
 
     # Ensure column exists
-    ensure_myanmar_column(cursor)
+    ensure_myanmar_column(conn)
 
     # Check current state
-    cursor.execute(
+    conn.execute(
         "SELECT COUNT(*) FROM dictionary "
         "WHERE myanmar IS NOT NULL AND myanmar != ''"
     )
-    before = cursor.fetchone()[0]
+    before = conn.execute(
+        "SELECT COUNT(*) FROM dictionary "
+        "WHERE myanmar IS NOT NULL AND myanmar != ''"
+    ).fetchone()[0]
     print(f"  Rows with Myanmar before: {before}")
 
-    cursor.execute("SELECT COUNT(*) FROM dictionary")
-    total_rows = cursor.fetchone()[0]
+    total_rows = conn.execute("SELECT COUNT(*) FROM dictionary").fetchone()[0]
     print(f"  Total dictionary rows: {total_rows}")
 
     updated = 0
@@ -86,15 +87,14 @@ def seed_database(entries: dict[str, str], dry_run: bool = False) -> None:
     not_found: list[str] = []
 
     for zw, my in entries.items():
-        cursor.execute(
+        row = conn.execute(
             "SELECT id FROM dictionary WHERE zolai = ?",
             (zw,),
-        )
-        row = cursor.fetchone()
+        ).fetchone()
         if row:
             matched += 1
             if not dry_run:
-                cursor.execute(
+                conn.execute(
                     "UPDATE dictionary SET myanmar = ? WHERE zolai = ?",
                     (my, zw),
                 )
@@ -105,8 +105,9 @@ def seed_database(entries: dict[str, str], dry_run: bool = False) -> None:
     if not dry_run:
         conn.commit()
 
-    cursor.execute("SELECT COUNT(*) FROM dictionary WHERE myanmar IS NOT NULL AND myanmar != ''")
-    after = cursor.fetchone()[0]
+    after = conn.execute(
+        "SELECT COUNT(*) FROM dictionary WHERE myanmar IS NOT NULL AND myanmar != ''"
+    ).fetchone()[0]
     conn.close()
 
     print("\nResults:")

@@ -22,20 +22,18 @@ Usage:
 """
 
 import argparse
+import os
 import re
-import sqlite3
 import sys
 from pathlib import Path
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, Any  # noqa: E402
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 DB_PATH = db_path()
-KAGGLE_ROOT = Path(str(Path.home() / 'Downloads/Kaggle/Chin-Bible'))
+KAGGLE_ROOT = Path(os.environ.get("ZOLAI_KAGGLE_ROOT", "data/kaggle/Chin-Bible"))
 
 # ── Source mapping: Kaggle directory → DB column ─────────────────────────────
 SOURCES = {
@@ -168,20 +166,21 @@ def parse_usx_file(filepath: Path, verbose: bool = False) -> list[tuple[str, int
     return results
 
 
-def connect_db(db_path: Path) -> sqlite3.Connection:
-    """Connect to SQLite DB with WAL mode and busy timeout."""
+def connect_db(db_path: Path) -> Any:
+    """Connect to DB with WAL mode and busy timeout (sqlite only)."""
     conn = connect(str(db_path), timeout=60)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=60000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=60000")
     return conn
 
 
-def get_total_verses(conn: sqlite3.Connection) -> int:
+def get_total_verses(conn: Any) -> int:
     """Get total verse count from bible_verses."""
     return conn.execute("SELECT COUNT(*) FROM bible_verses").fetchone()[0]
 
 
-def get_column_count(conn: sqlite3.Connection, column: str) -> int:
+def get_column_count(conn: Any, column: str) -> int:
     """Get count of non-NULL rows for a given column."""
     return conn.execute(
         f"SELECT COUNT(*) FROM bible_verses WHERE {column} IS NOT NULL"
@@ -191,7 +190,7 @@ def get_column_count(conn: sqlite3.Connection, column: str) -> int:
 def import_source(
     source_name: str,
     source_cfg: dict,
-    conn: sqlite3.Connection,
+    conn: Any,
     dry_run: bool = False,
     verbose: bool = False,
     total_verses: int = 0,
@@ -274,7 +273,7 @@ def import_source(
     }
 
 
-def print_coverage_report(conn: sqlite3.Connection, total: int) -> None:
+def print_coverage_report(conn: Any, total: int) -> None:
     """Print a formatted coverage report for all version columns."""
     columns = [
         ("TDB77", "zo_tdb77", "Tedim Bible 1977"),
@@ -314,7 +313,7 @@ def print_coverage_report(conn: sqlite3.Connection, total: int) -> None:
     print(f"{'='*72}")
 
 
-def cross_validate(conn: sqlite3.Connection) -> None:
+def cross_validate(conn: Any) -> None:
     """Cross-validate: check for verses missing from key columns."""
     print(f"\n{'='*72}")
     print("=== Cross-Validation ===")

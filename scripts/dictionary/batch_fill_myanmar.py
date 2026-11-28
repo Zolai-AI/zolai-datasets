@@ -11,17 +11,15 @@ Features:
 """
 
 import asyncio
-import sqlite3
 import json
 import os
 import sys
 import signal
-from datetime import datetime, timezone
 from pathlib import Path
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path, data_root  # noqa: E402
+from db import connect, db_path, data_root, Any, now_iso  # noqa: E402
 
 sys.path.insert(0, os.environ.get("ZOLAI_AI_LOCAL", str(data_root().parent / "zolai-ai-local")))
 
@@ -57,7 +55,7 @@ def save_progress(state: dict):
     PROGRESS_FILE.write_text(json.dumps(state, indent=2))
 
 
-def get_missing_entries(conn: sqlite3.Connection, limit: int = BATCH_SIZE) -> list[dict]:
+def get_missing_entries(conn: Any, limit: int = BATCH_SIZE) -> list[dict]:
     cursor = conn.execute("""
         SELECT zolai, english_clean, pos, source
         FROM dictionary
@@ -111,12 +109,11 @@ Reply with ONLY the Myanmar translation (no explanation, no quotes)."""
     return {"translation": winner, "confidence": confidence, "models_used": len(votes)}
 
 
-def log_audit(conn: sqlite3.Connection, word: str, old_val: str, new_val: str, conf: float, models: int):
-    now = datetime.now(timezone.utc).isoformat()
+def log_audit(conn: Any, word: str, old_val: str, new_val: str, conf: float, models: int):
     conn.execute(
         """INSERT INTO data_audit_log (table_name, row_id, field, old_value, new_value, changed_at, reason)
            VALUES (?, 0, ?, ?, ?, ?, ?)""",
-        ("dictionary", "myanmar", old_val, new_val, now,
+        ("dictionary", "myanmar", old_val, new_val, now_iso(),
          f"batch_fill_myanmar: conf={conf:.2f}, models={models}")
     )
 
@@ -127,7 +124,6 @@ async def run_batch(limit: int = BATCH_SIZE, max_batches: int = 0):
 
     progress = load_progress()
     conn = connect(str(DB_PATH))
-    conn.row_factory = sqlite3.Row
     c = conn.cursor()
 
     batch_num = progress["batches_run"]
@@ -176,11 +172,11 @@ async def run_batch(limit: int = BATCH_SIZE, max_batches: int = 0):
                     old_val = row[0] if row else ""
                     c.execute("""
                         UPDATE dictionary
-                        SET myanmar = ?, update_remarks = ?, updated_at = CURRENT_TIMESTAMP
+                        SET myanmar = ?, update_remarks = ?, updated_at = ?
                         WHERE zolai = ? AND (myanmar IS NULL OR myanmar = '') AND is_deleted = 0
                     """, (result["translation"],
                           f"batch(conf={result['confidence']:.2f},m={result['models_used']})",
-                          zolai))
+                          now_iso(), zolai))
                     if c.rowcount > 0:
                         batch_translated += 1
                         log_audit(conn, zolai, old_val, result["translation"],
@@ -226,7 +222,7 @@ async def run_batch(limit: int = BATCH_SIZE, max_batches: int = 0):
             "skipped": total_skipped,
             "failed": total_failed,
             "batches_run": batch_num,
-            "last_run": datetime.now(timezone.utc).isoformat(),
+            "last_run": now_iso(),
         })
         save_progress(progress)
         print(f"\n📊 Final: {total_translated} translated, {total_skipped} skipped, {total_failed} failed across {batch_num} batches")

@@ -18,7 +18,7 @@ import requests
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
+from db import connect, db_path, now_iso  # noqa: E402
 
 # ══════════════════════════════════════════════════════════════════════
 # PATHS
@@ -400,9 +400,8 @@ def study_book(book_code: str, verses: list, engine: GlossingEngine,
     
     # Save to master database
     try:
-        import sqlite3 as _sqlite3
         _db = connect(db_path())
-        _now = datetime.now().isoformat()
+        _now = now_iso()
         _ai_words = []
         for r in results:
             for g in r.get("glosses", []):

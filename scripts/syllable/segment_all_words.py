@@ -14,17 +14,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
 import sys
 import time
-from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, now_iso  # noqa: E402
 
 # ── zolai-core import ──────────────────────────────────────────────
 sys.path.insert(
@@ -46,8 +43,8 @@ CREATE TABLE IF NOT EXISTS syllable_data (
     confidence REAL DEFAULT 1.0,
     source_table TEXT,
     source_id INTEGER,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT,
+    updated_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_syllable_word
     ON syllable_data(word, engine);
@@ -63,21 +60,22 @@ VALUES (?, ?, ?, ?, ?, ?, ?);
 
 
 # ── Helpers ────────────────────────────────────────────────────────
-def _connect(db_path: str) -> sqlite3.Connection:
+def _connect(db_path: str) -> Any:
     """Open DB with WAL mode + busy_timeout."""
     conn = connect(db_path, timeout=30)
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA busy_timeout=30000;")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA busy_timeout=30000;")
     return conn
 
 
-def _ensure_table(conn: sqlite3.Connection) -> None:
+def _ensure_table(conn: Any) -> None:
     """Create syllable_data table if it does not exist."""
     conn.executescript(CREATE_TABLE_SQL)
 
 
 def _existing_words(
-    conn: sqlite3.Connection, engine: str
+    conn: Any, engine: str
 ) -> set[str]:
     """Return set of words already segmented for this engine."""
     cur = conn.execute(
@@ -87,7 +85,7 @@ def _existing_words(
 
 
 def _fetch_words(
-    conn: sqlite3.Connection, source: str
+    conn: Any, source: str
 ) -> list[tuple[str, str, int]]:
     """Fetch unique words from the requested source(s).
 
@@ -120,13 +118,13 @@ def _fetch_words(
 
 
 def _log_audit(
-    conn: sqlite3.Connection,
+    conn: Any,
     source_table: str,
     source_id: int,
     count: int,
 ) -> None:
     """Write a single audit entry for the batch."""
-    now = datetime.now(timezone.utc).isoformat()
+    now = now_iso()
     conn.execute(
         AUDIT_SQL,
         (
@@ -206,7 +204,7 @@ def segment_words(
 
         syllables_json = json.dumps(syls)
         count = len(syls)
-        now = datetime.now(timezone.utc).isoformat()
+        now = now_iso()
 
         rows_to_insert.append((
             word, syllables_json, count, engine, 1.0,

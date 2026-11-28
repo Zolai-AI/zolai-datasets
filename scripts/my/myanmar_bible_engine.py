@@ -9,10 +9,9 @@ Usage:
     python myanmar_bible_engine.py --stats
 """
 import os
-import sqlite3
+import sys
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
-import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from db import connect, db_path  # noqa: E402
@@ -23,9 +22,8 @@ WORKSPACE = os.path.dirname(
 DATA = os.path.join(WORKSPACE, "data")
 DB_PATH = db_path()
 def get_db():
-    """Connect to SQLite database."""
+    """Connect to database."""
     conn = connect(DB_PATH, timeout=10)
-    conn.row_factory = sqlite3.Row
     return conn
 
 

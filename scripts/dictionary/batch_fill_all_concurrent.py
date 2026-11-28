@@ -22,19 +22,15 @@ Features:
 """
 
 import asyncio
-import sqlite3
 import json
 import os
 import sys
 import signal
-from datetime import datetime, timezone
 from pathlib import Path
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path, data_root  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, data_root, Any, now_iso  # noqa: E402
 
 sys.path.insert(0, os.environ.get("ZOLAI_AI_LOCAL", str(data_root().parent / "zolai-ai-local")))
 
@@ -87,7 +83,7 @@ TASKS = {
         """,
         "update": """
             UPDATE dictionary
-            SET myanmar = ?, update_remarks = ?, updated_at = CURRENT_TIMESTAMP
+            SET myanmar = ?, update_remarks = ?, updated_at = ?
             WHERE zolai = ? AND (myanmar IS NULL OR myanmar = '') AND is_deleted = 0
         """,
         "prompt_template": """Translate this Zolai (Tedim Chin) word to Myanmar/Burmese script.
@@ -98,7 +94,7 @@ English: {english}
 Reply with ONLY the Myanmar translation (no explanation, no quotes).""",
         "input_fn": lambda row: {"zolai": row[0], "english": row[1] or ""},
         "update_key": lambda row: (row[0],),  # zolai
-        "update_args_fn": lambda myanmar, conf, key: (myanmar, f"batch(conf={conf:.2f})", *key),
+        "update_args_fn": lambda myanmar, conf, key: (myanmar, f"batch(conf={conf:.2f})", now_iso(), *key),
         "audit_table": "dictionary",
     },
     "dict_en_zo": {
@@ -113,7 +109,7 @@ Reply with ONLY the Myanmar translation (no explanation, no quotes).""",
         """,
         "update": """
             UPDATE dictionary_en_zo
-            SET myanmar = ?, update_remarks = ?, updated_at = CURRENT_TIMESTAMP
+            SET myanmar = ?, update_remarks = ?, updated_at = ?
             WHERE id = ? AND (myanmar IS NULL OR myanmar = '')
         """,
         "prompt_template": """Translate this English word to Myanmar/Burmese script.
@@ -123,7 +119,7 @@ English: {english}{ref_note}
 Reply with ONLY the Myanmar translation (no explanation, no quotes).""",
         "input_fn": lambda row: {"english": row[1], "id": row[0]},
         "update_key": lambda row: (row[0],),  # id
-        "update_args_fn": lambda myanmar, conf, key: (myanmar, f"batch(conf={conf:.2f})", *key),
+        "update_args_fn": lambda myanmar, conf, key: (myanmar, f"batch(conf={conf:.2f})", now_iso(), *key),
         "audit_table": "dictionary_en_zo",
     },
     "vocab": {
@@ -139,7 +135,7 @@ Reply with ONLY the Myanmar translation (no explanation, no quotes).""",
         """,
         "update": """
             UPDATE vocabulary
-            SET myanmar = ?, updated_at = CURRENT_TIMESTAMP
+            SET myanmar = ?, updated_at = ?
             WHERE id = ? AND (myanmar IS NULL OR myanmar = '')
         """,
         "prompt_template": """Translate this Zolai (Tedim Chin) word to Myanmar/Burmese script.
@@ -150,7 +146,7 @@ English: {english}
 Reply with ONLY the Myanmar translation (no explanation, no quotes).""",
         "input_fn": lambda row: {"zolai": row[1], "english": row[2], "id": row[0]},
         "update_key": lambda row: (row[0],),  # id
-        "update_args_fn": lambda myanmar, conf, key: (myanmar, *key),
+        "update_args_fn": lambda myanmar, conf, key: (myanmar, now_iso(), *key),
         "audit_table": "vocabulary",
     },
 }
@@ -179,20 +175,19 @@ def validate_myanmar(text: str) -> bool:
         return False
     return any('\u1000' <= c <= '\u109f' for c in text)
 
-def log_audit(conn: sqlite3.Connection, table: str, word: str,
+def log_audit(conn: Any, table: str, word: str,
               old_val: str, new_val: str, reason: str):
-    now = datetime.now(timezone.utc).isoformat()
     conn.execute(
         """INSERT INTO data_audit_log (table_name, row_id, field, old_value, new_value, changed_at, reason)
            VALUES (?, 0, ?, ?, ?, ?, ?)""",
-        (table, "myanmar", old_val, new_val, now, reason)
+        (table, "myanmar", old_val, new_val, now_iso(), reason)
     )
 
 
 # ---------------------------------------------------------------------------
 # Cross-fill: populate vocabulary.myanmar from dictionary table (free)
 # ---------------------------------------------------------------------------
-def cross_fill_vocabulary(conn: sqlite3.Connection) -> int:
+def cross_fill_vocabulary(conn: Any) -> int:
     """Fill vocabulary Myanmar from dictionary table where headword matches zolai."""
     cursor = conn.execute("""
         UPDATE vocabulary
@@ -242,7 +237,7 @@ async def translate_one(client: ZolaiGeminiOpenAIClient, prompt: str,
 # ---------------------------------------------------------------------------
 # EN→ZO cross-reference: look up existing Myanmar from ZO→EN table
 # ---------------------------------------------------------------------------
-def get_en_zo_ref_myanmar(conn: sqlite3.Connection, headword: str) -> str | None:
+def get_en_zo_ref_myanmar(conn: Any, headword: str) -> str | None:
     """Try to find an existing Myanmar translation via the ZO→EN dictionary."""
     row = conn.execute(
         "SELECT myanmar FROM dictionary WHERE english_clean = ? AND myanmar IS NOT NULL AND myanmar != '' AND is_deleted = 0 LIMIT 1",
@@ -260,9 +255,9 @@ async def run_unified(limit: int = DEFAULT_BATCH_SIZE, max_batches: int = DEFAUL
 
     # Phase 0: Cross-fill vocabulary from dictionary (free, instant)
     conn = connect(str(DB_PATH))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
     cross_filled = cross_fill_vocabulary(conn)
     conn.close()
     print(f"✅ Cross-filled {cross_filled} vocabulary entries from dictionary table")
@@ -274,9 +269,9 @@ async def run_unified(limit: int = DEFAULT_BATCH_SIZE, max_batches: int = DEFAUL
 
     # Single DB connection for sequential writes
     conn = connect(str(DB_PATH))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
 
     progress = load_progress()
     progress["cross_filled"] = progress.get("cross_filled", 0) + cross_filled
@@ -404,7 +399,7 @@ async def run_unified(limit: int = DEFAULT_BATCH_SIZE, max_batches: int = DEFAUL
                 progress[tt]["skipped"] = stats[tt]["skipped"]
                 progress[tt]["failed"] = stats[tt]["failed"]
             progress["batches_run"] = batch_num
-            progress["last_run"] = datetime.now(timezone.utc).isoformat()
+            progress["last_run"] = now_iso()
             save_progress(progress)
 
     finally:

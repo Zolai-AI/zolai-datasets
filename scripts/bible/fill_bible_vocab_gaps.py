@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
+from db import connect, db_path, now_iso  # noqa: E402
 
 """
 Pipeline: Extract Bible vocab → find gaps → fill with Gemini → update DB + JSONL.
@@ -22,9 +22,7 @@ Usage:
 
 import argparse
 import json
-from datetime import datetime, timezone
 import re
-import sqlite3
 import time
 import urllib.request
 
@@ -41,16 +39,6 @@ SUFFIXES = [
 ]
 
 # ── Dictionary loading ────────────────────────────────────────────────────────
-
-def _now_iso() -> str:
-    """ISO-8601 UTC with explicit offset — the one format the core DB uses.
-
-    Never ``datetime.utcnow()`` (naive) and never SQL ``datetime('now')`` /
-    ``strftime``: those write the space-separated form that sorts wrongly beside
-    canonical rows.
-    """
-    return datetime.now(timezone.utc).isoformat()
-
 
 def load_dict_jsonl() -> dict[str, dict]:
     d: dict[str, dict] = {}
@@ -190,8 +178,8 @@ def insert_to_db(entries: list[dict], conn) -> int:
                 "gemini_bible_vocab",
                 "generated",
                 "pending",
-                _now_iso(),
-                _now_iso(),
+                now_iso(),
+                now_iso(),
             ),
         )
         entry_id = cur.lastrowid

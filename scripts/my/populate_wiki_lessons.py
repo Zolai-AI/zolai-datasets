@@ -15,14 +15,11 @@ import argparse
 import json
 import re
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, now_iso  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -72,10 +69,6 @@ def extract_vocabulary(content: str) -> str:
     return json.dumps(vocab[:100])  # Cap at 100 entries
 
 
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 # ---------------------------------------------------------------------------
 # SQL
 # ---------------------------------------------------------------------------
@@ -91,8 +84,8 @@ CREATE TABLE IF NOT EXISTS wiki_lessons (
     source_file TEXT UNIQUE,
     entry_version TEXT DEFAULT 'v1.0',
     update_remarks TEXT,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT,
+    updated_at TEXT
 );
 """
 
@@ -131,9 +124,10 @@ def main() -> None:
         sys.exit(1)
 
     conn = connect(str(DB_PATH), timeout=30)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
-    conn.execute("PRAGMA synchronous=NORMAL")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA synchronous=NORMAL")
 
     # Create table if it doesn't exist
     conn.executescript(CREATE_TABLE_LESSONS)

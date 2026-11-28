@@ -1,23 +1,24 @@
-import os
-
-# Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path, data_root  # noqa: E402
 #!/usr/bin/env python3
 """
 Real Zolai Knowledge Test — ALL Gemini models using local package.
 """
 import asyncio
 import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+# Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from db import connect, db_path, data_root, Row, now_iso, changes  # noqa: E402
 
 sys.path.insert(0, os.environ.get("ZOLAI_AI_LOCAL", str(data_root().parent / "zolai-ai-local")))
 from gemini.client import ZolaiGeminiClient
 from shared.zvs_context import get_compact_prompt
 
 DB = db_path()
-def get_db():
+def get_db() -> Any:
     return connect(DB)
 
 
@@ -195,8 +196,8 @@ def save_results(results, dict_words, bible_verses, eng_words, grammar_sents):
             avg_score = sum(scores) / len(scores) if scores else 0
             c.execute("""
                 INSERT INTO training_runs (model_name, test_type, test_date, total_tests, passed_tests, score, details)
-                VALUES (?, ?, datetime('now'), ?, ?, ?, ?)
-            """, (model, cat_name, len(model_results), len([s for s in scores if s > 0]), avg_score, json.dumps({"scores": scores})))
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (model, cat_name, now_iso(), len(model_results), len([s for s in scores if s > 0]), avg_score, json.dumps({"scores": scores})))
     conn.commit()
     conn.close()
 

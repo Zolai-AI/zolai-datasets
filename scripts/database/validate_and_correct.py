@@ -8,18 +8,17 @@ Phase 4: Re-run cross_fill_all propagation
 Phase 5: Print detailed report
 """
 
-import sqlite3
 import sys
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Set ZOLAI_DB_URL to a postgres URL to run against PostgreSQL instead.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, changes  # noqa: E402
 
 DB_PATH = db_path()
-def _coverage(conn: sqlite3.Connection, table: str, col: str) -> tuple[int, int]:
+def _coverage(conn: Any, table: str, col: str) -> tuple[int, int]:
     """Return (total, filled) for a table.column."""
     total = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     filled = conn.execute(
@@ -34,7 +33,7 @@ def _pct(filled: int, total: int) -> float:
 
 # ── Phase 1: Detect mismatches ──────────────────────────────────────────────
 
-def detect_english_mismatches(conn: sqlite3.Connection) -> list[dict]:
+def detect_english_mismatches(conn: Any) -> list[dict]:
     """dictionary.english vs vocabulary.english — return disagreements."""
     rows = conn.execute("""
         SELECT d.zolai, d.english AS dict_en, v.english AS vocab_en
@@ -47,7 +46,7 @@ def detect_english_mismatches(conn: sqlite3.Connection) -> list[dict]:
     return [{"word": r[0], "dict": r[1], "vocab": r[2]} for r in rows]
 
 
-def detect_myanmar_mismatches(conn: sqlite3.Connection) -> dict:
+def detect_myanmar_mismatches(conn: Any) -> dict:
     """Detect myanmar mismatches across dictionary/vocabulary/word_usage."""
     results = {}
 
@@ -87,7 +86,7 @@ def detect_myanmar_mismatches(conn: sqlite3.Connection) -> dict:
     return results
 
 
-def detect_pos_mismatches(conn: sqlite3.Connection) -> list[dict]:
+def detect_pos_mismatches(conn: Any) -> list[dict]:
     """dictionary.pos vs vocabulary.pos."""
     rows = conn.execute("""
         SELECT d.zolai, d.pos AS dict_pos, v.pos AS vocab_pos
@@ -102,7 +101,7 @@ def detect_pos_mismatches(conn: sqlite3.Connection) -> list[dict]:
 
 # ── Phase 2: Auto-correct ───────────────────────────────────────────────────
 
-def fix_vocabulary_english(conn: sqlite3.Connection) -> int:
+def fix_vocabulary_english(conn: Any) -> int:
     """vocabulary.english ← dictionary.english (dictionary wins)."""
     conn.execute("""
         UPDATE vocabulary SET english = (
@@ -118,10 +117,10 @@ def fix_vocabulary_english(conn: sqlite3.Connection) -> int:
               AND d.english IS NOT NULL AND d.english != ''
         )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
-def fix_vocabulary_myanmar(conn: sqlite3.Connection) -> int:
+def fix_vocabulary_myanmar(conn: Any) -> int:
     """vocabulary.myanmar ← dictionary.myanmar (dictionary wins)."""
     conn.execute("""
         UPDATE vocabulary SET myanmar = (
@@ -139,10 +138,10 @@ def fix_vocabulary_myanmar(conn: sqlite3.Connection) -> int:
               AND d.myanmar IS NOT NULL AND d.myanmar != ''
         )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
-def fix_word_usage_myanmar(conn: sqlite3.Connection) -> int:
+def fix_word_usage_myanmar(conn: Any) -> int:
     """word_usage.myanmar ← dictionary.myanmar (dictionary wins)."""
     conn.execute("""
         UPDATE word_usage SET myanmar = (
@@ -160,10 +159,10 @@ def fix_word_usage_myanmar(conn: sqlite3.Connection) -> int:
               AND d.myanmar IS NOT NULL AND d.myanmar != ''
         )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
-def fix_vocabulary_pos(conn: sqlite3.Connection) -> int:
+def fix_vocabulary_pos(conn: Any) -> int:
     """vocabulary.pos ← dictionary.pos (dictionary wins)."""
     conn.execute("""
         UPDATE vocabulary SET pos = (
@@ -179,12 +178,12 @@ def fix_vocabulary_pos(conn: sqlite3.Connection) -> int:
               AND d.pos IS NOT NULL AND d.pos != ''
         )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
 # ── Phase 3: Fill dictionary_en_zo ─────────────────────────────────────────
 
-def fix_dictionary_en_zo_myanmar(conn: sqlite3.Connection) -> int:
+def fix_dictionary_en_zo_myanmar(conn: Any) -> int:
     """dictionary_en_zo.myanmar ← dictionary.myanmar (fill blanks).
 
     dictionary_en_zo.headword = English word; dictionary.english = English word.
@@ -203,12 +202,12 @@ def fix_dictionary_en_zo_myanmar(conn: sqlite3.Connection) -> int:
               WHERE d.myanmar IS NOT NULL AND d.myanmar != ''
           )
     """)
-    return conn.execute("SELECT changes()").fetchone()[0]
+    return changes(conn)
 
 
 # ── Phase 4: Cross-fill propagation ────────────────────────────────────────
 
-def run_cross_fill(conn: sqlite3.Connection) -> None:
+def run_cross_fill(conn: Any) -> None:
     """Re-run key cross-fill steps from cross_fill_all.py."""
     # Fill phrases.myanmar from dictionary
     conn.execute("""
@@ -258,7 +257,7 @@ def run_cross_fill(conn: sqlite3.Connection) -> None:
 # ── Phase 5: Report ────────────────────────────────────────────────────────
 
 def print_report(
-    conn: sqlite3.Connection,
+    conn: Any,
     eng_mismatches: int,
     eng_fixed: int,
     mya_mismatches: int,
@@ -302,8 +301,9 @@ def main() -> None:
     print(f"Size: {DB_PATH.stat().st_size / 1e6:.1f} MB")
 
     conn = connect(str(DB_PATH), timeout=60)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=60000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=60000")
 
     # ── Phase 1: Detect ──────────────────────────────────────────────────
     print("\n--- Phase 1: Detecting mismatches (read-only) ---")

@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Phase 7: Dedup & Validate — check integrity after integration."""
 import os
-import sqlite3
 import sys
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
 
 DB_PATH = db_path()
 REF_DIR = str(Path.home() / 'Documents/Projects/zolai-ai/data/reference/grammar')
@@ -34,7 +31,8 @@ SONG_MINIMUMS = {
 
 def validate(db_path: str) -> bool:
     conn = connect(db_path)
-    conn.execute("PRAGMA busy_timeout=30000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA busy_timeout=30000")
     cur = conn.cursor()
     errors = []
 
@@ -49,7 +47,7 @@ def validate(db_path: str) -> bool:
             cur.execute(f"SELECT count(*) FROM [{t}]")
             count = cur.fetchone()[0]
             print(f"  {t}: {count}")
-        except sqlite3.OperationalError:
+        except Exception:
             print(f"  {t}: TABLE NOT FOUND")
             errors.append(f"Table {t} missing")
 
@@ -91,7 +89,7 @@ def validate(db_path: str) -> bool:
             total = cur.fetchone()[0]
             pct = (filled / total * 100) if total else 0
             print(f"  {col}: {filled}/{total} ({pct:.1f}%)")
-        except sqlite3.OperationalError:
+        except Exception:
             print(f"  {col}: column not found")
 
     # 5. ZVS 2018 check on new Zolai text (sample)
@@ -116,7 +114,7 @@ def validate(db_path: str) -> bool:
             print("  No violations in sample — OK")
         else:
             print(f"  Total violations in sample: {violations}")
-    except sqlite3.OperationalError:
+    except Exception:
         print("  Table/columns not found")
 
     # 6. Articles check
@@ -127,7 +125,7 @@ def validate(db_path: str) -> bool:
         cur.execute("SELECT count(*) FROM articles")
         total = cur.fetchone()[0]
         print(f"  Total: {total}, with content: {with_content}")
-    except sqlite3.OperationalError:
+    except Exception:
         print("  Table not found")
 
     # 7. Songs — per-collection counts with minimums
@@ -152,7 +150,7 @@ def validate(db_path: str) -> bool:
         if total_songs < 1000:
             errors.append(f"Total songs {total_songs} < 1,000 minimum")
             print("  ⚠ Total below 1,000 minimum")
-    except sqlite3.OperationalError:
+    except Exception:
         print("  Table not found")
 
     # 8. Reference files from PDF conversion

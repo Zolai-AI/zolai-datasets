@@ -10,7 +10,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
+from db import connect, db_path, Any  # noqa: E402
 
 """
 1. Build bible_parallel_tbr17.jsonl (TBR17 × KJV aligned pairs)
@@ -24,7 +24,6 @@ Usage:
 
 import json
 import re
-import sqlite3
 from xml.etree import ElementTree as ET
 
 # ── Path resolution ─────────────────────────────────────────────────────────
@@ -147,7 +146,7 @@ def build_tbr17_parallel(tbr17: dict[str, str], kjv: dict[str, str]) -> int:
 
 # ── DB helpers ────────────────────────────────────────────────────────────────
 
-def db_insert(entry: dict, conn: sqlite3.Connection) -> bool:
+def db_insert(entry: dict, conn: Any) -> bool:
     cur = conn.cursor()
     hw = entry["zolai"].strip()
     cur.execute("SELECT id FROM dictionary WHERE LOWER(zolai)=?", (hw.lower(),))
@@ -162,7 +161,7 @@ def db_insert(entry: dict, conn: sqlite3.Connection) -> bool:
     return True
 
 
-def db_update_number(entry: dict, conn: sqlite3.Connection) -> None:
+def db_update_number(entry: dict, conn: Any) -> None:
     cur = conn.cursor()
     hw = entry["zolai"].strip()
     cur.execute("SELECT id FROM dictionary WHERE LOWER(zolai)=?", (hw.lower(),))

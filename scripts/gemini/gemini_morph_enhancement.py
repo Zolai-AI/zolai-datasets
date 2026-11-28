@@ -6,16 +6,14 @@ Uses EnsembleVoter with multi-model ensemble voting (configurable).
 import asyncio
 import json
 import os
-import sqlite3
 import sys
 import argparse
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path, data_root  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, data_root, Row, now_iso, changes  # noqa: E402
 
 sys.path.insert(
     0,
@@ -42,19 +40,20 @@ CREATE TABLE IF NOT EXISTS morph_verified (
     POS TEXT,
     analysis_json TEXT,
     source TEXT DEFAULT 'gemini',
-    verified_at TEXT DEFAULT CURRENT_TIMESTAMP
+    verified_at TEXT
 );
 """
 
 
-def get_db() -> sqlite3.Connection:
+def get_db() -> Any:
     conn = connect(str(DB_PATH))
-    conn.execute("PRAGMA busy_timeout=30000")
-    conn.execute("PRAGMA journal_mode=WAL")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
-def ensure_table(conn: sqlite3.Connection) -> None:
+def ensure_table(conn: Any) -> None:
     conn.execute(CREATE_TABLE_SQL)
     conn.commit()
 

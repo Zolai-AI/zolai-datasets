@@ -5,16 +5,17 @@ Adds: pos, syllables, syllable_count, myanmar across vocabulary, dictionary,
 phrases, and proverbs tables using cross-references.
 """
 
-import sqlite3
 import sys
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Set ZOLAI_DB_URL to a postgres URL to run against PostgreSQL instead.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from db import connect, db_path  # noqa: E402
 
 DB_PATH = db_path()
-def populate(conn: sqlite3.Connection) -> None:
+def populate(conn: Any) -> None:
     c = conn.cursor()
     results = {}
 

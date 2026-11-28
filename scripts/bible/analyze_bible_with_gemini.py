@@ -7,12 +7,13 @@ Saves results to bible_study_analysis table.
 """
 import sys
 import json
-import sqlite3
 import asyncio
 import logging
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Set ZOLAI_DB_URL to a postgres URL to run against PostgreSQL instead.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from db import connect, db_path  # noqa: E402
 
@@ -95,7 +96,6 @@ Return ONLY the JSON object."""
 async def main():
     """Main entry point."""
     db = connect(str(DB_PATH))
-    db.row_factory = sqlite3.Row
 
     # Get verses not yet analyzed
     verses = db.execute("""

@@ -24,19 +24,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sqlite3
 import time
 from collections import Counter, defaultdict
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
-from db import connect, db_path, data_root  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, data_root, now_iso  # noqa: E402
 
 # ── Data paths (relative to workspace root) ─────────────────────────
 WORKSPACE = data_root().parent
@@ -121,13 +117,14 @@ class AuditDBWriter:
 
     def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = db_path or DB_PATH
-        self._conn: sqlite3.Connection | None = None
+        self._conn: Any | None = None
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self) -> Any:
         if self._conn is None:
             self._conn = connect(str(self.db_path))
+        if self._conn.dialect == "sqlite":
             self._conn.execute("PRAGMA journal_mode=WAL")
-            self._ensure_tables()
+        self._ensure_tables()
         return self._conn
 
     def _ensure_tables(self) -> None:
@@ -162,8 +159,8 @@ class AuditDBWriter:
                 source_file TEXT,
                 entry_version TEXT DEFAULT 'v1.0',
                 update_remarks TEXT DEFAULT '',
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                created_at TEXT,
+                updated_at TEXT
             )
         """)
         # Training data tracking
@@ -175,8 +172,8 @@ class AuditDBWriter:
                 entry_count INTEGER,
                 entry_version TEXT DEFAULT 'v1.0',
                 update_remarks TEXT DEFAULT '',
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                created_at TEXT,
+                updated_at TEXT
             )
         """)
         # Create indexes
@@ -193,7 +190,7 @@ class AuditDBWriter:
         conn = self._connect()
         total = len(findings)
         print(f"  Writing {total:,} findings to database...")
-        now = datetime.now().isoformat()
+        now = now_iso()
         batch: list[tuple] = []
         for f in findings:
             batch.append((
@@ -237,7 +234,7 @@ class AuditDBWriter:
         conn.execute(
             "UPDATE dictionary SET update_remarks = ?, "
             "updated_at = ? WHERE id = ?",
-            (remarks, datetime.now().isoformat(), entry_id),
+            (remarks, now_iso(), entry_id),
         )
 
     def update_entry_english(self, entry_id: int, english: str,
@@ -249,7 +246,7 @@ class AuditDBWriter:
             "update_remarks = ?, update_description = ?, "
             "updated_at = ? WHERE id = ?",
             (english, version, remarks, f"Audit corrected: {remarks}",
-             datetime.now().isoformat(), entry_id),
+             now_iso(), entry_id),
         )
 
     def update_zvs_status(self, entry_id: int, status: str, remarks: str) -> None:
@@ -258,7 +255,7 @@ class AuditDBWriter:
         conn.execute(
             "UPDATE dictionary SET zvs_compliance_status = ?, "
             "update_remarks = ?, updated_at = ? WHERE id = ?",
-            (status, remarks, datetime.now().isoformat(), entry_id),
+            (status, remarks, now_iso(), entry_id),
         )
 
     # ── insert new unknown word ──────────────────────────────────────
@@ -267,7 +264,7 @@ class AuditDBWriter:
                             remarks: str = "", source: str = "audit") -> None:
         """INSERT OR IGNORE — never overwrite existing entries."""
         conn = self._connect()
-        now = datetime.now().isoformat()
+        now = now_iso()
         conn.execute(
             "INSERT OR IGNORE INTO dictionary "
             "(zolai, english, source, entry_version, update_remarks, "
@@ -284,7 +281,7 @@ class AuditDBWriter:
                          source_file: str = "") -> None:
         """Save a wiki lesson to tracking table."""
         conn = self._connect()
-        now = datetime.now().isoformat()
+        now = now_iso()
         conn.execute(
             "INSERT INTO wiki_lessons "
             "(lesson_type, title, content_summary, word_count, "
@@ -299,7 +296,7 @@ class AuditDBWriter:
                           entry_count: int, remarks: str = "") -> None:
         """Log a training run."""
         conn = self._connect()
-        now = datetime.now().isoformat()
+        now = now_iso()
         conn.execute(
             "INSERT INTO training_runs "
             "(model_name, dataset_name, entry_count, "
@@ -1281,7 +1278,7 @@ def main() -> None:
                         "WHERE zolai = ? AND (update_remarks IS NULL OR update_remarks = '')",
                         (f"Dict-Bible mismatch: {f['old_value'][:80]} vs {f['new_value'][:80]}",
                          "Audit: dictionary accuracy check",
-                         datetime.now().isoformat(),
+                         now_iso(),
                          f["word"]),
                     )
                     updated += 1
@@ -1297,7 +1294,7 @@ def main() -> None:
                         (f["new_value"],
                          f"Gemini corrected: {f['old_value'][:80]} → {f['new_value'][:80]}",
                          "Gemini AI cross-verification",
-                         datetime.now().isoformat(),
+                         now_iso(),
                          f["word"]),
                     )
                     updated += 1

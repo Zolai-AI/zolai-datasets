@@ -140,7 +140,6 @@ def load_dictionary(fout, path: Path, word_key: str, en_key: str, expl_key: str 
 
 def load_dictionary_from_db(fout) -> int:
     """Load dictionary entries from zolai.db (replaces missing JSONL source)."""
-    import sqlite3 as _sqlite3
     db_path = db_path()
     if not db_path.exists():
         return 0

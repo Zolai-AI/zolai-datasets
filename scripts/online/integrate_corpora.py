@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
 """Phase 5: Corpus Ingestion — load articles and simbu dataset."""
 import json
-import sqlite3
 import sys
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, now_iso  # noqa: E402
 
 DB_PATH = db_path()
 ARTICLES_PATH = str(Path.home() / 'Downloads/Kaggle/data/processed/articles_standardized.jsonl')
 SIMBU_PATH = str(Path.home() / 'Downloads/Kaggle/data/processed/zolai_simbu_dataset_clean.jsonl')
 
 
-def integrate_articles(conn: sqlite3.Connection, path: str) -> int:
+def integrate_articles(conn, path: str) -> int:
     cur = conn.cursor()
     cur.execute("SELECT id FROM articles")
     existing_ids = {r[0] for r in cur.fetchall()}
@@ -54,7 +51,7 @@ def integrate_articles(conn: sqlite3.Connection, path: str) -> int:
     return inserted
 
 
-def integrate_simbu(conn: sqlite3.Connection, path: str) -> int:
+def integrate_simbu(conn, path: str) -> int:
     """Add simbu dataset entries as educational articles in articles."""
     cur = conn.cursor()
     cur.execute("SELECT id FROM articles")
@@ -88,8 +85,9 @@ def integrate_simbu(conn: sqlite3.Connection, path: str) -> int:
 
 def integrate(db_path: str) -> None:
     conn = connect(db_path)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
 
     tongsan_count = integrate_articles(conn, ARTICLES_PATH)
     simbu_count = integrate_simbu(conn, SIMBU_PATH)
@@ -98,8 +96,8 @@ def integrate(db_path: str) -> None:
     cur = conn.cursor()
     cur.execute(
         """INSERT INTO data_audit_log (table_name, row_id, field, old_value, new_value, changed_at, reason)
-           VALUES ('corpora', 0, 'integrate_online', '', ?, datetime('now'), ?)""",
-        ("", f"Tongsan: {tongsan_count}, Simbu: {simbu_count}"),
+           VALUES ('corpora', 0, 'integrate_online', '', ?, ?, ?)""",
+        ("", f"Tongsan: {tongsan_count}, Simbu: {simbu_count}", now_iso()),
     )
     conn.commit()
     conn.close()

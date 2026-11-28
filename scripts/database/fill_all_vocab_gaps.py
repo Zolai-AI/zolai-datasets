@@ -22,16 +22,15 @@ Usage:
 """
 
 import argparse
-import sqlite3
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Set ZOLAI_DB_URL to a postgres URL to run against PostgreSQL instead.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, changes  # noqa: E402
 
 DB_PATH = db_path()
 # ── Rule definitions ─────────────────────────────────────────────────────────
@@ -251,7 +250,7 @@ RULES = [
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-def _col_count(conn: sqlite3.Connection, table: str, col: str) -> tuple[int, int]:
+def _col_count(conn: Any, table: str, col: str) -> tuple[int, int]:
     """Return (total, filled) for a table.column."""
     total = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     filled = conn.execute(
@@ -261,7 +260,7 @@ def _col_count(conn: sqlite3.Connection, table: str, col: str) -> tuple[int, int
 
 
 def _print_rule_result(rule: dict, pending: int, updated: int, elapsed_ms: float,
-                       verbose: bool, conn: sqlite3.Connection) -> None:
+                       verbose: bool, conn: Any) -> None:
     status = "APPLIED" if updated > 0 else "nothing to do"
     print(f"  Rule {rule['id']}: {rule['name']}")
     print(f"    Matched: {pending:,}  |  Updated: {updated:,}  |  {elapsed_ms:.0f}ms  |  {status}")
@@ -278,7 +277,7 @@ def _print_rule_result(rule: dict, pending: int, updated: int, elapsed_ms: float
         print(f"      {tbl}.{col}: {f:,}/{t:,} filled")
 
 
-def _print_summary(conn: sqlite3.Connection) -> None:
+def _print_summary(conn: Any) -> None:
     """Print before/after-style coverage for all affected columns."""
     print(f"\n{'='*70}")
     print("  VOCABULARY CROSS-FILL — FINAL COVERAGE")
@@ -305,7 +304,7 @@ def _print_summary(conn: sqlite3.Connection) -> None:
     print(f"\n{'='*70}")
 
 
-def _print_monitor_output(conn: sqlite3.Connection) -> None:
+def _print_monitor_output(conn: Any) -> None:
     """Equivalent to monitor_myanmar_progress.py output."""
     print(f"\n{'='*70}")
     print("  MYANMAR TRANSLATION PROGRESS")
@@ -363,8 +362,9 @@ def main() -> None:
         print(f"Rules:    all (1–{len(RULES)})")
 
     conn = connect(str(db))
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
 
     # ── BEFORE snapshot ───────────────────────────────────────────────────
     before: dict[str, int] = {}
@@ -398,7 +398,7 @@ def main() -> None:
             _print_rule_result(rule, pending, updated, elapsed_ms, args.verbose, conn)
         else:
             conn.execute(rule["update_sql"])
-            updated = conn.execute("SELECT changes()").fetchone()[0]
+            updated = changes(conn)
             elapsed_ms = (time.monotonic() - t0) * 1000
             _print_rule_result(rule, pending, updated, elapsed_ms, args.verbose, conn)
             conn.commit()

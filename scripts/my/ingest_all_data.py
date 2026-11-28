@@ -17,18 +17,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 import sys
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, Row, now_iso, changes  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -147,8 +143,7 @@ def file_hash(path: Path, length: int = 16) -> str:
     return h.hexdigest()[:length]
 
 
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+# now_iso() imported from db (canonical UTC ISO-8601)
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -206,9 +201,10 @@ class DataIngester:
             sys.exit(1)
 
         self.conn = connect(str(db_path), timeout=30)
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA busy_timeout=30000")
-        self.conn.execute("PRAGMA synchronous=NORMAL")
+        if self.conn.dialect == "sqlite":
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA busy_timeout=30000")
+            self.conn.execute("PRAGMA synchronous=NORMAL")
 
     def close(self) -> None:
         self.conn.close()
@@ -1154,7 +1150,7 @@ class DataIngester:
                     print(f"  {t:25s} {total:>10,} rows  (MY: {my:>8,})")
                 else:
                     print(f"  {t:25s} {total:>10,} rows")
-            except sqlite3.OperationalError:
+            except Exception:
                 print(f"  {t:25s} {total:>10,} rows")
         size_mb = self.db_path.stat().st_size / 1024 / 1024
         print(f"\n  DB size: {size_mb:.1f} MB")

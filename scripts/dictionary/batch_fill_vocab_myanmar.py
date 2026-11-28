@@ -12,17 +12,16 @@ Features:
 """
 
 import asyncio
-import sqlite3
 import json
 import os
 import sys
 import signal
-from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path, data_root  # noqa: E402
+from db import connect, db_path, data_root, Row, now_iso, changes  # noqa: E402
 
 sys.path.insert(0, os.environ.get("ZOLAI_AI_LOCAL", str(data_root().parent / "zolai-ai-local")))
 
@@ -57,7 +56,7 @@ def save_progress(state: dict):
     PROGRESS_FILE.write_text(json.dumps(state, indent=2))
 
 
-def cross_fill_from_dictionary(conn: sqlite3.Connection) -> int:
+def cross_fill_from_dictionary(conn: Any) -> int:
     """Fill vocabulary Myanmar from dictionary table where possible."""
     cursor = conn.execute("""
         UPDATE vocabulary
@@ -80,7 +79,7 @@ def cross_fill_from_dictionary(conn: sqlite3.Connection) -> int:
     return cursor.rowcount
 
 
-def get_missing_entries(conn: sqlite3.Connection, limit: int = BATCH_SIZE) -> list[dict]:
+def get_missing_entries(conn: Any, limit: int = BATCH_SIZE) -> list[dict]:
     cursor = conn.execute("""
         SELECT v.id, v.headword, v.english, NULL as pos
         FROM vocabulary v
@@ -126,18 +125,17 @@ Reply with ONLY the Myanmar translation (no explanation, no quotes)."""
     return {"translation": winner, "confidence": confidence, "models_used": len(votes)}
 
 
-def log_audit(conn: sqlite3.Connection, word: str, old_val: str, new_val: str, reason: str):
-    now = datetime.now(timezone.utc).isoformat()
+def log_audit(conn: Any, word: str, old_val: str, new_val: str, reason: str):
     conn.execute(
         """INSERT INTO data_audit_log (table_name, row_id, field, old_value, new_value, changed_at, reason)
            VALUES (?, 0, ?, ?, ?, ?, ?)""",
-        ("vocabulary", "myanmar", old_val, new_val, now, reason)
+        ("vocabulary", "myanmar", old_val, new_val, now_iso(), reason)
     )
 
 
 async def run_batch(limit: int = BATCH_SIZE, max_batches: int = 0):
     # Phase 1: Cross-fill from dictionary (free, instant)
-    conn = connect(str(DB_PATH)); conn.row_factory = sqlite3.Row
+    conn = connect(str(DB_PATH))
     cross_filled = cross_fill_from_dictionary(conn)
     print(f"✅ Cross-filled {cross_filled} entries from dictionary table")
     conn.close()
@@ -148,7 +146,7 @@ async def run_batch(limit: int = BATCH_SIZE, max_batches: int = 0):
 
     progress = load_progress()
     progress["cross_filled"] = progress.get("cross_filled", 0) + cross_filled
-    conn = connect(str(DB_PATH)); conn.row_factory = sqlite3.Row
+    conn = connect(str(DB_PATH))
     c = conn.cursor()
 
     batch_num = progress["batches_run"]
@@ -192,9 +190,9 @@ async def run_batch(limit: int = BATCH_SIZE, max_batches: int = 0):
                     old_val = row[0] if row else ""
                     c.execute("""
                         UPDATE vocabulary
-                        SET myanmar = ?, updated_at = CURRENT_TIMESTAMP
+                        SET myanmar = ?, updated_at = ?
                         WHERE id = ? AND (myanmar IS NULL OR myanmar = '')
-                    """, (result["translation"], entry["id"]))
+                    """, (result["translation"], now_iso(), entry["id"]))
                     if c.rowcount > 0:
                         bt += 1
                         log_audit(conn, zolai, old_val, result["translation"],
@@ -215,14 +213,14 @@ async def run_batch(limit: int = BATCH_SIZE, max_batches: int = 0):
             conn.commit()
             total_t += bt; total_s += bs; total_f += bf
             progress.update({"gemini_translated": total_t, "skipped": total_s, "failed": total_f,
-                           "batches_run": batch_num, "last_run": datetime.now(timezone.utc).isoformat()})
+                           "batches_run": batch_num, "last_run": now_iso()})
             save_progress(progress)
             print(f"\nBatch {batch_num}: +{bt} translated, {bs} skipped, {bf} failed")
 
     finally:
         conn.commit(); conn.close(); await client.close()
         progress.update({"gemini_translated": total_t, "skipped": total_s, "failed": total_f,
-                       "batches_run": batch_num, "last_run": datetime.now(timezone.utc).isoformat()})
+                       "batches_run": batch_num, "last_run": now_iso()})
         save_progress(progress)
         print(f"\n📊 Final: {progress['cross_filled']} cross-filled + {total_t} gemini-translated, {total_s} skipped, {total_f} failed")
 

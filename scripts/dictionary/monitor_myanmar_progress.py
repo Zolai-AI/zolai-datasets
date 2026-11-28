@@ -8,11 +8,11 @@ Usage:
     python monitor_myanmar_progress.py --watch 60  # refresh every 60s
 """
 
-import sqlite3
 import json
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 import sys
@@ -30,7 +30,7 @@ def load_progress(filename: str) -> dict:
     return {}
 
 
-def get_table_stats(conn: sqlite3.Connection) -> dict:
+def get_table_stats(conn: Any) -> dict:
     stats = {}
 
     # Dictionary ZO→EN

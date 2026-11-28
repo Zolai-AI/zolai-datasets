@@ -2,17 +2,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 import sys
 from collections import defaultdict
-from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
+# Sets its own scratch DB via db_path(name=...) so it never touches the core store.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
+from db import connect, db_path, now_iso  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data" / "processed" / "rebuild_v3"
@@ -20,12 +18,12 @@ DB_PATH = DATA_DIR / "dictionary_v3.db"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 def log_msg(msg: str) -> None:
-    ts = datetime.now().isoformat()
+    ts = now_iso()
     print(f"[{ts}] {msg}")
     sys.stdout.flush()
 
-def init_db() -> sqlite3.Connection:
-    """Initialize SQLite database"""
+def init_db() -> Any:
+    """Initialize database (dual-engine portable)"""
     conn = connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS entries (
@@ -244,7 +242,7 @@ def merge_entries(en_zo: dict, extracted: dict) -> dict:
     log_msg(f"Merged {added} new entries")
     return merged
 
-def save_to_db(conn: sqlite3.Connection, en_zo: dict, zo_en: dict) -> None:
+def save_to_db(conn: Any, en_zo: dict, zo_en: dict) -> None:
     """Save dictionary to SQLite database"""
     cursor = conn.cursor()
     
@@ -271,8 +269,8 @@ def save_to_db(conn: sqlite3.Connection, en_zo: dict, zo_en: dict) -> None:
             json.dumps(entry.get("examples", [])),
             json.dumps(entry.get("related", [])),
             entry.get("frequency", 1),
-            datetime.now().isoformat(),
-            datetime.now().isoformat()
+            now_iso(),
+            now_iso()
         ))
     
     # Insert ZO→EN
@@ -286,14 +284,14 @@ def save_to_db(conn: sqlite3.Connection, en_zo: dict, zo_en: dict) -> None:
             json.dumps(en_list),
             0.9,
             len(en_list),
-            datetime.now().isoformat()
+            now_iso()
         ))
     
     # Update metadata
     cursor.execute("""
         INSERT OR REPLACE INTO metadata (key, value, updated_at)
         VALUES (?, ?, ?)
-    """, ("total_entries", str(len(en_zo)), datetime.now().isoformat()))
+    """, ("total_entries", str(len(en_zo)), now_iso()))
     
     conn.commit()
     log_msg(f"Saved {len(en_zo)} EN→ZO and {len(zo_en)} ZO→EN entries to database")

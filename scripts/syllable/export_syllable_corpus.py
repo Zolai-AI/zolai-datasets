@@ -10,15 +10,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
+import sys
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from db import connect, db_path  # noqa: E402
-# sqlite-only: PRAGMA / AUTOINCREMENT / INSERT OR REPLACE / sqlite_master
-# / FTS5 have no PostgreSQL equivalent; run this script on the sqlite engine.
 
 DB_PATH = str(db_path())
 DEFAULT_OUTPUT = str(
@@ -26,10 +24,11 @@ DEFAULT_OUTPUT = str(
 )
 
 
-def _connect(db_path: str) -> sqlite3.Connection:
+def _connect(db_path: str) -> Any:
     conn = connect(db_path, timeout=30)
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA busy_timeout=30000;")
+    if conn.dialect == "sqlite":
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA busy_timeout=30000;")
     return conn
 
 

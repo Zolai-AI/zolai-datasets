@@ -10,15 +10,14 @@ Features:
 """
 
 import asyncio
-import sqlite3
 import os
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from db import connect, db_path, data_root  # noqa: E402
+from db import connect, db_path, data_root, Row, now_iso, changes  # noqa: E402
 
 # Add local package path
 sys.path.insert(0, os.environ.get("ZOLAI_AI_LOCAL", str(data_root().parent / "zolai-ai-local")))
@@ -35,21 +34,19 @@ ENSEMBLE_MODELS = [
 ]
 
 
-def log_audit(conn: sqlite3.Connection, table: str, word: str, field: str,
+def log_audit(conn: Any, table: str, word: str, field: str,
               old_value: str, new_value: str, reason: str):
     """Write a change to the data_audit_log table."""
-    now = datetime.now(timezone.utc).isoformat()
     conn.execute(
         """INSERT INTO data_audit_log (table_name, row_id, field, old_value, new_value, changed_at, reason)
            VALUES (?, 0, ?, ?, ?, ?, ?)""",
-        (table, field, old_value, new_value, now, reason)
+        (table, field, old_value, new_value, now_iso(), reason)
     )
 
 
 async def get_missing_entries(limit: int = 500) -> list[dict]:
     """Get English→Zolai entries missing Myanmar translations."""
     conn = connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
 
     cursor = conn.execute("""
         SELECT english, translations, pos, source
@@ -144,11 +141,11 @@ async def process_batch(limit: int = 500):
                 UPDATE dictionary_en_zo
                 SET myanmar = ?,
                     update_remarks = ?,
-                    updated_at = CURRENT_TIMESTAMP
+                    updated_at = ?
                 WHERE english = ? AND (myanmar IS NULL OR myanmar = '')
             """, (result["translation"],
                   f"batch_en_zo(conf={result['confidence']:.2f},models={result['models_used']})",
-                  english))
+                  now_iso(), english))
 
             if c.rowcount > 0:
                 translated += 1
