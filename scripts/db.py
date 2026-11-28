@@ -47,6 +47,7 @@ import os
 import re
 import sqlite3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -97,6 +98,8 @@ __all__ = [
     "table_columns",
     "check_sql_columns",
     "assert_schema",
+    "now_iso",
+    "changes",
 ]
 
 
@@ -257,6 +260,30 @@ def row_to_dict(row: Any) -> Any:
     return row  # plain tuple/scalar — nothing to convert
 
 
+def now_iso() -> str:
+    """Current UTC time as an ISO-8601 string (``2026-01-02T03:04:05.123456+00:00``).
+
+    Use this in place of SQL ``datetime('now')`` / ``CURRENT_TIMESTAMP`` so
+    timestamps are portable across sqlite and PostgreSQL and sort canonically.
+    Scripts populate ``created_at`` / ``updated_at`` TEXT columns with this
+    value rather than relying on engine-specific DEFAULT clauses.
+    """
+    return datetime.now(timezone.utc).isoformat()
+
+
+def changes(conn: Any) -> int:
+    """Affected-row count for the most recent statement on ``conn``.
+
+    Works on both engines:
+      * sqlite: ``SELECT changes()``
+      * postgres: ``PgConn._last_cursor.rowcount`` (set by ``PgConn.execute``)
+    """
+    dialect = getattr(conn, "dialect", "sqlite")
+    if dialect == "postgres":
+        return int(getattr(conn, "_last_cursor", None).rowcount or 0)
+    return int(conn.execute("SELECT changes()").fetchone()[0] or 0)
+
+
 # ── sqlite ──────────────────────────────────────────────────────────────────
 
 
@@ -398,6 +425,7 @@ class PgConn:
         self._raw: Any = None
         self._module = ""
         self._id_columns: dict[str, bool] = {}
+        self._last_cursor: Any = None
 
     def _table_has_id(self, table: str) -> bool:
         """Whether ``table`` exposes an ``id`` column (cached per connection).
@@ -458,7 +486,9 @@ class PgConn:
         return _PgCursor(self.raw.cursor(), self)
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> _PgCursor:
-        return self.cursor().execute(sql, params)
+        cur = self.cursor().execute(sql, params)
+        self._last_cursor = cur
+        return cur
 
     def executemany(self, sql: str, seq: Iterable[Iterable[Any]]) -> None:
         cur = self.cursor()
