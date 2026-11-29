@@ -202,10 +202,15 @@ def load_collocations() -> dict[str, int]:
 
 
 def load_vocab_index() -> dict[str, dict]:
-    """Load vocab index indexed by word."""
+    """Load vocab index indexed by word.
+
+    The index records key the Zolai form under ``headword`` (older dumps used
+    ``word``); accept both so a schema rename never silently empties the
+    vocabulary tiers.
+    """
     vidx = {}
     for rec in load_jsonl(VOCAB_INDEX):
-        w = rec.get("word", "").strip().lower()
+        w = (rec.get("headword") or rec.get("word") or "").strip().lower()
         if w:
             vidx[w] = rec
     return vidx
@@ -774,7 +779,7 @@ class GrammarMatcher:
 
     def check_negation(self, zo_text: str) -> dict:
         """Check negation patterns.
-        
+
         Rules:
         - "kei" is the STANDARD negation particle for ALL persons
           (takes person markers: ka pai kei, na pai kei, a pai kei)
@@ -830,7 +835,7 @@ class GrammarMatcher:
 
     def check_question(self, zo_text: str) -> dict:
         """Check question patterns.
-        
+
         Word order rules:
         - Yes/no: Subject + verb + hiam?
         - Future: Subject + verb + diam?
@@ -2440,7 +2445,7 @@ def load_bible_verses_from_db(limit: int = None) -> list[dict]:
     rows = c.fetchall()
     conn.close()
     return [
-        {"ref": r[0], "book": r[1], "chapter": r[2], "verse": r[3], 
+        {"ref": r[0], "book": r[1], "chapter": r[2], "verse": r[3],
          "zo_tdb77": r[4], "zo_tedim2010": r[5], "en_kJV": r[6], "myanmar": r[7]}
         for r in rows
     ]
@@ -2457,7 +2462,7 @@ def load_word_alignments_from_db() -> list[dict]:
     rows = c.fetchall()
     conn.close()
     return [
-        {"zolai_word": r[0], "english_word": r[1], "ref": r[2], "book": r[3], 
+        {"zolai_word": r[0], "english_word": r[1], "ref": r[2], "book": r[3],
          "chapter": r[4], "verse": r[5], "confidence": r[6]}
         for r in rows
     ]

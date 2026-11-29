@@ -145,7 +145,10 @@ def test_dict_canonical_clean():
 
 
 def test_dict_zo_en_search():
-    path = DATA / "dictionary" / "processed" / "dict_zo_en_master_v1.jsonl"
+    # english_clean is produced by the verification pipeline, so the checked
+    # source is the verified master export (the raw v1 file keeps `english`
+    # in its original "['God']" list-repr form and has no cleaned field).
+    path = DATA / "dictionary" / "processed" / "dict_verified_master.jsonl"
     with open(path) as f:
         for line in f:
             d = json.loads(line)
