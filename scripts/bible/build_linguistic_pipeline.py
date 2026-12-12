@@ -8,7 +8,7 @@ import json
 import argparse
 import sys
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from collections import Counter, defaultdict
 from typing import Any
 
@@ -70,7 +70,7 @@ def ensure_dirs() -> None:
 
 def timestamp() -> str:
     """Return ISO timestamp with timezone."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def make_provenance(source_files: list[str]) -> dict[str, Any]:
@@ -749,7 +749,7 @@ def step_metadata(force: bool = False) -> bool:
                 "path": str(path.relative_to(WORKSPACE)) if path.exists() else str(path),
                 "exists": path.exists(),
                 "size_bytes": path.stat().st_size if path.exists() else 0,
-                "modified": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat() if path.exists() else None,
+                "modified": datetime.fromtimestamp(path.stat().st_mtime, tz=UTC).isoformat() if path.exists() else None,
             }
         write_json(sources_file, {
             "pipeline_version": PIPELINE_VERSION,
