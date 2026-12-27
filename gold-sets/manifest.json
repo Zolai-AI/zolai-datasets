@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "name": "article-grounded-vocab-v1",
+  "created": "2026-12-19T15:50:38+00:00",
+  "file": "article-grounded-vocab-v1.jsonl",
+  "items": 300,
+  "by_source": {
+    "zomidaily": 299,
+    "tongsan": 1
+  },
+  "by_split": {
+    "train": 282,
+    "test": 13,
+    "val": 5
+  },
+  "sha256": "5ec4e4c1a9ddf404464d3cde4711b2c297273616d287df5a9748fbb561ca9b89",
+  "provenance": "headwords + example sentences extracted from zolai.db articles (zomidaily / tongsan / simbu sources) and the dictionary table; see data/training/article-synthesis-2026-12-19/manifest.json",
+  "license_status": "cleared for education/learning/study (Peter 2026-12-19, raw data cleared); dictionary glosses used as reference; no public release without Peter's OK",
+  "review_status": "UNVERIFIED: no fluent-speaker review yet; do not mark verified, publish, or use as benchmark gold until reviewed",
+  "local_only": "not committed to git; zolai-datasets is public, publishing needs Peter's OK"
+}
