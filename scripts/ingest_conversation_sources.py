@@ -300,6 +300,42 @@ def validate_claim_records(lines: Iterable[str], source_ids: set[str]) -> list[s
     return violations
 
 
+def render_orthography_conflicts(claims: Iterable[dict[str, Any]]) -> tuple[str, int]:
+    """Render author-marked alternatives containing preferred and rejected forms."""
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for claim in claims:
+        if claim["category"] != "orthography preferred/rejected":
+            continue
+        match = MARKED_CLAIM_RE.match(claim["evidence"]["text"])
+        if not match:
+            continue
+        _, marked_form, _ = match.groups()
+        assertion = claim["assertion"]
+        context = assertion[: -len(marked_form)].rstrip(": ") or "Unlabelled alternatives"
+        claim_for_report = {**claim, "marked_form": marked_form}
+        key = (claim["source_id"], context)
+        groups.setdefault(key, []).append(claim_for_report)
+
+    sections = []
+    conflict_count = 0
+    for (source_id, context), alternatives in groups.items():
+        stances = {item["stance"] for item in alternatives}
+        if not {"preferred", "rejected"}.issubset(stances):
+            continue
+        conflict_count += 1
+        sections.append(f"### `{source_id}` — {context}")
+        for item in alternatives:
+            evidence = item["evidence"]
+            sections.append(
+                f"- {item['stance']}: `{item['marked_form']}` — line "
+                f"{evidence['line_start']}: `{evidence['text'].strip()}`"
+            )
+        sections.append("")
+    if not sections:
+        return "None.\n", 0
+    return "\n".join(sections).rstrip() + "\n", conflict_count
+
+
 def line_count(data: bytes) -> int:
     return len(data.decode("utf-8").splitlines())
 
@@ -372,6 +408,7 @@ def prepare_outputs(workspace_root: Path) -> tuple[dict[Path, bytes], dict[str, 
 
     exact_duplicates = len(source_data) - len({sha256(data) for data in source_data.values()})
     category_counts = Counter(claim["category"] for claim in claims)
+    conflict_details, conflict_count = render_orthography_conflicts(claims)
     health = f"""# Dataset Health Report — {INGEST_DATE}
 
 ## Scope
@@ -389,7 +426,11 @@ def prepare_outputs(workspace_root: Path) -> tuple[dict[Path, bytes], dict[str, 
 - Duplicate source IDs: 0.
 - Exact duplicate source payloads: {exact_duplicates}.
 - Preferred/rejected author-marked forms: {category_counts['orthography preferred/rejected']}.
-- Potential linguistic conflicts are retained for fluent-speaker/reference review; none are resolved by ingestion.
+- Unresolved preferred/rejected comparison groups: {conflict_count}.
+- These alternatives are author assertions only and remain unresolved pending fluent-speaker/reference review.
+
+## Unresolved preferred/rejected forms
+{conflict_details}
 
 ## Boundaries
 - No canonical dataset or `zolai.db` writes.
@@ -414,8 +455,8 @@ def prepare_outputs(workspace_root: Path) -> tuple[dict[Path, bytes], dict[str, 
 ## Violations with line numbers
 None.
 """
-    outputs[drafts_dir / f"dataset-health-{INGEST_DATE}.md"] = health.encode()
-    outputs[drafts_dir / f"schema-check-{INGEST_DATE}.md"] = schema.encode()
+    outputs[drafts_dir / f"dataset-health-user-supplied-{INGEST_DATE}.md"] = health.encode()
+    outputs[drafts_dir / f"schema-check-user-supplied-{INGEST_DATE}.md"] = schema.encode()
     summary = {
         "sources": len(SOURCES),
         "bytes": sum(len(data) for data in source_data.values()),

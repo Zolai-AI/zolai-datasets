@@ -112,6 +112,38 @@ def test_claims_pending_with_exact_evidence_spans(tmp_path: Path) -> None:
         assert evidence["text"] == expected
 
 
+def test_reports_use_ingestion_specific_paths_and_list_conflicts(tmp_path: Path) -> None:
+    drafts = tmp_path / "_drafts"
+    drafts.mkdir()
+    unrelated_health = drafts / "dataset-health-2026-12-30.md"
+    unrelated_schema = drafts / "schema-check-2026-12-30.md"
+    unrelated_health.write_text("unrelated health report\n")
+    unrelated_schema.write_text("unrelated schema report\n")
+
+    ingest_module.ingest(tmp_path, dry_run=False)
+
+    assert unrelated_health.read_text() == "unrelated health report\n"
+    assert unrelated_schema.read_text() == "unrelated schema report\n"
+    health = (drafts / "dataset-health-user-supplied-2026-12-30.md").read_text()
+    schema = (drafts / "schema-check-user-supplied-2026-12-30.md").read_text()
+    assert "Unresolved preferred/rejected comparison groups: 11" in health
+    assert "`conversation-01-laimalgawm`" in health
+    assert "line 20:" in health
+    assert "preferred: `tua ahih manin`" in health
+    assert "rejected: `tuaahihmanin`" in health
+    assert "Claim records checked: 87" in schema
+
+
+def test_conflict_renderer_requires_both_stances() -> None:
+    source = ingest_module.SOURCES[0]
+    claims = ingest_module.parse_marked_claims(source, "Term = good (✓)\n= bad (X)")
+    report, count = ingest_module.render_orthography_conflicts(claims)
+    assert count == 1
+    assert "`good`" in report and "`bad`" in report
+    report, count = ingest_module.render_orthography_conflicts(claims[:1])
+    assert (report, count) == ("None.\n", 0)
+
+
 def test_schema_validator_reports_line_numbers() -> None:
     valid = {
         "claim_id": "one",
