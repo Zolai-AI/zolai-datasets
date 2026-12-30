@@ -26,13 +26,14 @@ import json
 import re
 import time
 from collections import Counter, defaultdict
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 # Dual-engine DB access: sqlite by default, ZOLAI_DB_URL switches to postgres.
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
-from db import connect, db_path, data_root, now_iso  # noqa: E402
+from db import connect, db_path, data_root, now_iso
 
 # ── Data paths (relative to workspace root) ─────────────────────────
 WORKSPACE = data_root().parent
@@ -1215,9 +1216,9 @@ def main() -> None:
             # 3. VocabularyGapAuditor → insert Bible words missing from dict
             for r in results:
                 if r.get("audit") == "vocab_gaps":
-                    for g in r.get("gap_details", [])[:500]:
+                    for g in r.get("gaps_details", [])[:500]:
                         word = g.get("word", "")
-                        freq = g.get("frequency", 0)
+                        freq = g.get("bible_freq", 0)
                         if not word:
                             continue
                         db_writer.insert_unknown_word(
@@ -1231,7 +1232,7 @@ def main() -> None:
             # 4. PhraseCoverageAuditor → log unattested phrases
             for r in results:
                 if r.get("audit") == "phrase_coverage":
-                    for p in r.get("zero_attested_phrases", [])[:200]:
+                    for p in r.get("zero_attested_details", [])[:200]:
                         phrase = p.get("phrase", "")
                         if not phrase:
                             continue

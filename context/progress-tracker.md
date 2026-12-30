@@ -36,3 +36,6 @@
 ## 2026-12-30 — Conversation-source intake
 - Added a provenance-safe, explicit-manifest ingestion script for seven user-supplied sources.
 - Intake outputs remain noncanonical, license `NEEDS REVIEW`, and claims remain `pending_review`; the script never writes `zolai.db` or data splits.
+
+## 2026-12-30 — Data audit finding preservation
+- Repaired report timestamp generation and aligned vocabulary-gap and unattested-phrase DB consumers with their producer schemas; focused scratch-SQLite tests protect report output and pending findings without touching canonical data.
