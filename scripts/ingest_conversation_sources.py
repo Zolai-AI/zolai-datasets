@@ -19,6 +19,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+# Direct execution sets sys.path to scripts/, not the repository root.
+if __package__ in {None, ""}:
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.user_supplied_evidence.extract import build_evidence_bundle
+from scripts.user_supplied_evidence.report import render_reports
+from scripts.user_supplied_evidence.validate import validate_bundle
+
 INGEST_DATE = "2026-12-30"
 LICENSE_STATUS = "NEEDS REVIEW"
 REVIEW_STATUS = "pending_review"
@@ -480,6 +490,52 @@ def ingest(workspace_root: Path, *, dry_run: bool) -> dict[str, Any]:
     return {**summary, "dry_run": dry_run, "new_files": len(writes)}
 
 
+def _json_bytes(value: Any) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, sort_keys=True) + "\n").encode()
+
+
+def prepare_evidence_v2_outputs(workspace_root: Path) -> tuple[dict[Path, bytes], dict[str, Any]]:
+    """Build evidence-v2 outputs from the immutable archived source directory."""
+    bundle = build_evidence_bundle(workspace_root)
+    violations = validate_bundle(bundle)
+    if violations:
+        raise ValueError("generated evidence-v2 violations: " + "; ".join(violations))
+    output_dir = workspace_root / "data" / "learning" / f"user-supplied-{INGEST_DATE}-v2"
+    drafts_dir = workspace_root / "_drafts"
+    records = b"".join(_json_bytes(record) for record in bundle["records"])
+    lines = b"".join(_json_bytes(record) for record in bundle["line_coverage"])
+    paragraphs = b"".join(_json_bytes(record) for record in bundle["paragraph_coverage"])
+    manifest = {
+        "methodology": "evidence-v2",
+        "source_archive": f"data/raw/user-supplied/{INGEST_DATE}",
+        "summary": bundle["summary"],
+        "sources": bundle["sources"],
+        "artifacts": ["evidence.jsonl", "line-coverage.jsonl", "paragraph-coverage.jsonl"],
+    }
+    health, schema = render_reports(bundle, violations)
+    outputs = {
+        output_dir / "evidence.jsonl": records,
+        output_dir / "line-coverage.jsonl": lines,
+        output_dir / "paragraph-coverage.jsonl": paragraphs,
+        output_dir / "manifest.json": (json.dumps(manifest, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode(),
+        drafts_dir / f"dataset-health-user-supplied-{INGEST_DATE}-v2.md": health.encode(),
+        drafts_dir / f"schema-check-user-supplied-{INGEST_DATE}-v2.md": schema.encode(),
+    }
+    return outputs, {**bundle["summary"], "schema_violations": 0, "outputs": len(outputs)}
+
+
+def ingest_evidence_v2(workspace_root: Path, *, dry_run: bool) -> dict[str, Any]:
+    outputs, summary = prepare_evidence_v2_outputs(workspace_root)
+    conflicts = [path for path, data in outputs.items() if path.exists() and path.read_bytes() != data]
+    if conflicts:
+        raise ValueError("refusing nonidentical overwrite: " + ", ".join(map(str, conflicts)))
+    writes = {path: data for path, data in outputs.items() if not path.exists()}
+    if not dry_run:
+        for path, data in writes.items():
+            atomic_write(path, data)
+    return {**summary, "methodology": "evidence-v2", "dry_run": dry_run, "new_files": len(writes)}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -489,9 +545,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Zolai workspace root containing data/ and _drafts/",
     )
     parser.add_argument("--apply", action="store_true", help="write outputs; default is dry-run")
+    parser.add_argument(
+        "--methodology",
+        choices=("evidence-v2", "legacy-v1"),
+        default="evidence-v2",
+        help="evidence-v2 is the default; legacy-v1 preserves the exact 87-claim output",
+    )
     args = parser.parse_args(argv)
     try:
-        summary = ingest(args.workspace_root.resolve(), dry_run=not args.apply)
+        runner = ingest_evidence_v2 if args.methodology == "evidence-v2" else ingest
+        summary = runner(args.workspace_root.resolve(), dry_run=not args.apply)
     except (UnicodeDecodeError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")
     print(json.dumps(summary, sort_keys=True))

@@ -172,3 +172,10 @@ def test_never_mutates_database(tmp_path: Path) -> None:
     ingest_module.ingest(tmp_path, dry_run=False)
     after = (database.read_bytes(), database.stat().st_mtime_ns)
     assert after == before
+
+
+def test_legacy_v1_remains_exactly_87_claims(tmp_path: Path) -> None:
+    outputs, summary = ingest_module.prepare_outputs(tmp_path)
+    claims = next(data for path, data in outputs.items() if path.name == "claims.jsonl")
+    assert summary["claims"] == 87
+    assert len(claims.splitlines()) == 87

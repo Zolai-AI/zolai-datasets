@@ -37,6 +37,11 @@
 - Added a provenance-safe, explicit-manifest ingestion script for seven user-supplied sources.
 - Intake outputs remain noncanonical, license `NEEDS REVIEW`, and claims remain `pending_review`; the script never writes `zolai.db` or data splits.
 
+## 2026-12-31 — Evidence-led source relearning
+- `evidence-v2` is now the default for the archived seven-source intake; `legacy-v1` retains the exact 87 claims.
+- Evidence-v2 reconciles all 419 physical lines and every nonblank paragraph to extracted/context/metadata/exclusion dispositions, keeps four confidence dimensions separate, and writes only noncanonical learning artifacts outside the repo.
+- Inputs are the hash-checked 2026-12-30 archive; transient transfer paths and `zolai.db` are outside the v2 method.
+
 ## 2026-12-30 — Data audit finding preservation
 - Repaired report timestamp generation and aligned vocabulary-gap and unattested-phrase DB consumers with their producer schemas; focused scratch-SQLite tests protect report output and pending findings without touching canonical data.
 

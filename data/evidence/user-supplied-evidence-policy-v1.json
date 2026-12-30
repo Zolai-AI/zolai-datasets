@@ -1,0 +1,16 @@
+{
+  "policy_version": "user-supplied-evidence-policy-v1",
+  "default_methodology": "evidence-v2",
+  "legacy_methodology": "legacy-v1",
+  "review_status": "pending_review",
+  "license": "NEEDS REVIEW",
+  "required_false_flags": ["verified", "canonical", "gold", "training_ready"],
+  "confidence_dimensions": ["extraction", "meaning", "normative", "human_verification"],
+  "rules": {
+    "occurrence_inference": "Occurrence cannot infer gloss, POS, morphology, or standard spelling.",
+    "same_author_independence": "Sources by the same author are not independent evidence.",
+    "citation_status": "A citation mention is not a checked reference.",
+    "possible_typos": "Preserve observed spellings, including Cpe and writen, without inferred correction.",
+    "canonical_database": "Do not import, open, or query zolai.db."
+  }
+}
