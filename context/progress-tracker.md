@@ -39,3 +39,6 @@
 
 ## 2026-12-30 — Data audit finding preservation
 - Repaired report timestamp generation and aligned vocabulary-gap and unattested-phrase DB consumers with their producer schemas; focused scratch-SQLite tests protect report output and pending findings without touching canonical data.
+
+## 2026-12-30 — Pytest database isolation
+- `tests/conftest.py` now redirects database resolution to a session-scoped temporary SQLite path before test collection, including subprocesses, so repository tests cannot default to the shared canonical `data/zolai.db`.
