@@ -32,3 +32,7 @@
 - Fix `test_prediction_api.py` (FastAPI `on_startup` compat) — ZAI-P0-001
 - Fix `test_word_attestation` (lazy loading data path) — ZAI-P0-002
 - Canonical database schema — ZAI-P1-002
+
+## 2026-12-30 — Conversation-source intake
+- Added a provenance-safe, explicit-manifest ingestion script for seven user-supplied sources.
+- Intake outputs remain noncanonical, license `NEEDS REVIEW`, and claims remain `pending_review`; the script never writes `zolai.db` or data splits.
