@@ -1,5 +1,9 @@
 # Progress Tracker
 
+## 2026-12-31 — Sourced word-token audit pipeline
+- Added a dry-run-first, hash-pinned token-occurrence extractor that writes only atomic versioned JSONL audit artifacts and never canonical, dictionary, gold, database, or split data.
+- Provenance and exact sentence offsets are retained; synthetic and ambiguous/disputed forms remain nonauthoritative and quarantined for review.
+
 **Last reviewed:** 2026-11-29 (workspace plan refresh; dual-engine refactor complete)
 
 ## 2026-09-04 — Setup baseline
