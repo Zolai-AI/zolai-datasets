@@ -22,8 +22,9 @@ REQUIRED = {
     "authority_type", "synthetic_status", "document_id",
 }
 WORD_RE = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*", re.UNICODE)
-DISPUTED = ("tunni", "zatui-siavuan", "khaini")
-LEAF_RE = re.compile(r"\b(?:singteh|nahteh)\b(?!\s+tawh\b)", re.IGNORECASE)
+DISPUTED = frozenset({"tunni", "zatui-siavuan", "khaini"})
+APPROVED_DOCTOR_TERMS = frozenset({"siavuan", "siavuanpa", "siavuan-nu"})
+LEAF_TERMS = frozenset({"singteh", "nahteh"})
 
 
 class InputError(ValueError):
@@ -90,14 +91,26 @@ def _records(entry: dict[str, Any], path: Path) -> Iterable[dict[str, Any]]:
             yield record
 
 
-def _quarantine(surface: str, sentence: str) -> list[str]:
+def _quarantine(
+    surface: str,
+    sentence: str,
+    *,
+    char_end: int,
+    next_match: re.Match[str] | None,
+) -> list[str]:
     reasons: list[str] = []
     folded = surface.casefold()
-    if any(term in folded for term in DISPUTED):
+    if folded in DISPUTED:
         reasons.append("disputed_terminology")
-    if LEAF_RE.search(sentence):
+    approved_leaf_construction = (
+        folded in LEAF_TERMS
+        and next_match is not None
+        and next_match.group(0).casefold() == "tawh"
+        and sentence[char_end:next_match.start()].isspace()
+    )
+    if folded in LEAF_TERMS and not approved_leaf_construction:
         reasons.append("disputed_leaf_construction")
-    if "-" in surface:
+    if "-" in surface and folded not in APPROVED_DOCTOR_TERMS:
         reasons.append("ambiguous_hyphen")
     if "'" in surface or "’" in surface:
         reasons.append("ambiguous_apostrophe")
@@ -131,9 +144,16 @@ def build(manifest: Path, *, casefold_comparison: bool = False) -> tuple[list[di
         synthetic_present |= synthetic
         for sentence_index, record in enumerate(_records(entry, path)):
             sentence = record["sentence"]
-            for token_index, match in enumerate(WORD_RE.finditer(sentence)):
+            matches = list(WORD_RE.finditer(sentence))
+            for token_index, match in enumerate(matches):
                 surface = match.group(0)
-                reasons = _quarantine(surface, sentence)
+                next_match = matches[token_index + 1] if token_index + 1 < len(matches) else None
+                reasons = _quarantine(
+                    surface,
+                    sentence,
+                    char_end=match.end(),
+                    next_match=next_match,
+                )
                 normalized = unicodedata.normalize("NFC", surface)
                 operations = [] if normalized == surface else ["unicode_nfc"]
                 mapped = normalized.replace("’", "'")

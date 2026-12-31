@@ -55,6 +55,48 @@ def test_quarantine_and_synthetic_are_nonauthoritative(tmp_path: Path) -> None:
     assert any("ambiguous_hyphen" in row["quarantine_reasons"] for row in rows)
 
 
+def test_approved_doctor_terms_keep_original_surface_without_generic_quarantine(tmp_path: Path) -> None:
+    rows, _ = subject.build(
+        fixture(tmp_path, "Siavuan siavuanpa SIAVUAN-NU zatui-siavuan other-word\n"),
+        casefold_comparison=True,
+    )
+    by_surface = {row["surface"]: row for row in rows}
+    for surface in ("Siavuan", "siavuanpa", "SIAVUAN-NU"):
+        assert by_surface[surface]["disposition"] == "candidate"
+        assert by_surface[surface]["quarantine_reasons"] == []
+        assert by_surface[surface]["comparison_casefold"] == surface.casefold()
+        assert by_surface[surface]["sentence"][
+            by_surface[surface]["char_start"]:by_surface[surface]["char_end"]
+        ] == surface
+    assert "disputed_terminology" in by_surface["zatui-siavuan"]["quarantine_reasons"]
+    assert "ambiguous_hyphen" in by_surface["other-word"]["quarantine_reasons"]
+
+
+def test_leaf_quarantine_is_local_to_occurrence_and_accepts_only_local_tawh_sequence(tmp_path: Path) -> None:
+    rows, _ = subject.build(
+        fixture(
+            tmp_path,
+            "unrelated singteh tawh remains clear nahteh bare token\n"
+            "alpha nahteh tawh omega singteh, tawh final\n",
+        )
+    )
+    leaf_rows = sorted(
+        (row for row in rows if row["surface"].casefold() in {"singteh", "nahteh"}),
+        key=lambda row: (row["line_start"], row["char_start"]),
+    )
+    assert [row["quarantine_reasons"] for row in leaf_rows] == [
+        [],
+        ["disputed_leaf_construction"],
+        [],
+        ["disputed_leaf_construction"],
+    ]
+    unrelated = [
+        row for row in rows
+        if row["surface"] in {"unrelated", "remains", "clear", "bare", "token", "alpha", "omega", "final", "tawh"}
+    ]
+    assert all("disputed_leaf_construction" not in row["quarantine_reasons"] for row in unrelated)
+
+
 def test_occurrences_not_deduplicated_and_no_generated_fields(tmp_path: Path) -> None:
     rows, _ = subject.build(fixture(tmp_path, "same same\n"))
     assert [row["surface"] for row in rows] == ["same", "same"]
