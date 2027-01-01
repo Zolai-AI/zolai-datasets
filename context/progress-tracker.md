@@ -1,5 +1,9 @@
 # Progress Tracker
 
+## 2027-01-01 — Internal learning-material snapshot
+- Added a deterministic, SELECT-only builder and validator for internal Bible reading cards, edition readings, chapter indexes, and non-Bible general reading items.
+- Source strings and provenance remain verbatim; outputs claim verse-level grouping only and exclude generated alignment, translation, pronunciation, definition, correction, and grammar data.
+
 ## 2026-12-31 — Sourced word-token audit pipeline
 - Added a dry-run-first, hash-pinned token-occurrence extractor that writes only atomic versioned JSONL audit artifacts and never canonical, dictionary, gold, database, or split data.
 - Provenance and exact sentence offsets are retained; synthetic and ambiguous/disputed forms remain nonauthoritative and quarantined for review.
